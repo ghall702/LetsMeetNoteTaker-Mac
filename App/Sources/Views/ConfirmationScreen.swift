@@ -340,16 +340,16 @@ struct ConfirmationScreen: View {
                 .buttonStyle(.plain)
                 .help("Preview")
                 .accessibilityLabel("Preview \(row.rec.filename)")
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(row.rec.filename).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.ink)
                     .lineLimit(1).truncationMode(.middle)
                 Text(rowDetail(row)).font(.system(size: 12)).foregroundStyle(Theme.ink3).lineLimit(1)
+                if included && effectiveMode == .combined && selectedRows.count > 1 {
+                    inNotesChip(row).padding(.top, 2)
+                }
             }
             .layoutPriority(1)
             Spacer(minLength: 6)
-            if included && effectiveMode == .combined && selectedRows.count > 1 {
-                inNotesChip(row)
-            }
             if let part, selectedRows.count > 1 {
                 Pill(text: "Part \(part + 1)", tone: Self.partTones[part % Self.partTones.count]).fixedSize()
             }
