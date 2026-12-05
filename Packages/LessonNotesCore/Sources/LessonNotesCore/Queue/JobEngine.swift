@@ -605,17 +605,14 @@ public actor JobEngine {
         }
         update(job.id) { $0.statusMessage = "Writing lesson notes" }
         let producer = try deps.makeNotesProducer()
-        let recs = lesson.recordings(for: job)
-        let summary = recs.count > 1
-            ? "\(recs.count) recordings combined in order (\(recs.map(\.filename).joined(separator: ", ")))"
-            : (recs.first.map { "\($0.filename), \(CoreFormat.duration($0.durationSec))" } ?? "")
+        let summary = NotesInput.recordingSummary(lesson: lesson, job: job)
         let materials = (job.attachments ?? []).filter(\.includeInContext).map { deps.materialLoader.load($0, at: store.attachmentURL(jobId: job.id, $0)) }
         let context = NotesRequestContext(pupilName: lesson.pupilName, pupilContext: mapping?.context ?? "",
                                           lessonDate: lesson.lessonDate, recordingSummary: summary, materials: materials)
         let jobId = job.id
         let handler = eventHandler
         let produced = try await UsageContext.$current.withValue(UsageContext(lessonId: lesson.id, jobId: jobId, purpose: .lessonNotes)) {
-            try await producer.produceNotes(transcript: transcript.renderedText(timeZone: lesson.timeZone),
+            try await producer.produceNotes(transcript: NotesInput.transcriptText(transcript, lesson: lesson, job: job),
                                             context: context, instructions: prompt!.effectiveInstructions) { p, msg in
                 handler?(.progress(jobId: jobId, fraction: p, message: msg))
             }

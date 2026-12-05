@@ -30,6 +30,8 @@ struct RegenerateSheet: View {
     @State private var confirmReplace = false
     @State private var resultMessage: String?
     @State private var task: Task<Void, Never>?
+    /// Combined lessons: recordings left out of what OpenAI reads.
+    @State private var notesExcluded = Set<UUID>()
 
     var lesson: Lesson? { model.lesson(lessonId) }
     var job: Job? { lesson?.jobs.first { $0.id == jobId } }
@@ -58,10 +60,16 @@ struct RegenerateSheet: View {
         .onDisappear { task?.cancel() }
     }
 
+    var allRecordingsExcluded: Bool {
+        guard let lesson, let job, lesson.mode == .combined else { return false }
+        return notesExcluded.count >= lesson.recordings(for: job).count
+    }
+
     func setUp() {
         modelId = model.settings.openAIModel
         effort = model.settings.reasoningEffort
         temporaryPrompt = currentPrompt.basePrompt
+        notesExcluded = Set(job?.notesExcludedRecordingIds ?? [])
         if let id = initialDraftId { phase = .review(id) }
     }
 
@@ -82,6 +90,30 @@ struct RegenerateSheet: View {
                             .frame(minHeight: 160)
                             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
                         Text("Not saved. Your global and student prompts stay as they are.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if let lesson, let job, lesson.mode == .combined, lesson.recordings(for: job).count > 1 {
+                    Section {
+                        ForEach(lesson.recordings(for: job)) { r in
+                            Toggle(isOn: Binding(get: { !notesExcluded.contains(r.id) }, set: { on in
+                                if on { notesExcluded.remove(r.id) } else { notesExcluded.insert(r.id) }
+                            })) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(r.filename)
+                                    Text([r.recordedAt?.formatted(date: .omitted, time: .shortened), CoreFormat.duration(r.durationSec)]
+                                            .compactMap { $0 }.joined(separator: " · "))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .toggleStyle(.checkbox)
+                        }
+                    } header: {
+                        Text("Recordings used for the notes")
+                    } footer: {
+                        Text(notesExcluded.count >= lesson.recordings(for: job).count
+                             ? "Tick at least one recording."
+                             : "Unticked recordings stay in the transcript and video on LetsMeet; OpenAI just doesn't read them. This choice is saved.")
+                            .font(.caption).foregroundStyle(notesExcluded.count >= lesson.recordings(for: job).count ? Color.red : Color.secondary)
                     }
                 }
                 if let job {
@@ -124,7 +156,7 @@ struct RegenerateSheet: View {
                 Button("Generate New Version") { generate() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
-                    .disabled(modelId.trimmingCharacters(in: .whitespaces).isEmpty || (useTemporaryPrompt && temporaryPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || !(job?.hasTranscript ?? false))
+                    .disabled(modelId.trimmingCharacters(in: .whitespaces).isEmpty || allRecordingsExcluded || (useTemporaryPrompt && temporaryPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || !(job?.hasTranscript ?? false))
             }
             .padding(20)
         }
@@ -135,7 +167,9 @@ struct RegenerateSheet: View {
         error = nil
         progressValue = 0
         phase = .generating
-        let options = RegenerationOptions(prompt: useTemporaryPrompt ? .temporary(temporaryPrompt) : .current, additionalInstructions: extra)
+        let excluded: Set<UUID>? = lesson?.mode == .combined ? notesExcluded : nil
+        let options = RegenerationOptions(prompt: useTemporaryPrompt ? .temporary(temporaryPrompt) : .current, additionalInstructions: extra,
+                                          notesExcludedRecordingIds: excluded)
         task = Task {
             do {
                 let v = try await model.regenerate(job, options: options, model: modelId, effort: effort) { p, m in

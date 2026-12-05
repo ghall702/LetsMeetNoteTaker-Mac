@@ -183,6 +183,9 @@ public struct Job: Codable, Identifiable, Equatable, Sendable {
     public var video: VideoUploadState?
     /// Result of checking the website for an existing video (historical backfill).
     public var videoProbe: VideoProbe?
+    /// Combined lessons: recordings that are transcribed and uploaded as usual but left out of
+    /// what OpenAI reads (e.g. a chat recorded before the lesson proper). nil or empty = all.
+    public var notesExcludedRecordingIds: [UUID]?
 
     /// Files can be changed whenever the lesson isn't mid-upload. Before upload, a change
     /// discards a prepared upload (new submission id). After upload, the change stays on this

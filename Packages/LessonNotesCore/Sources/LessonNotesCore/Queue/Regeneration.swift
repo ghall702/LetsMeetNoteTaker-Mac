@@ -9,10 +9,13 @@ public struct RegenerationOptions: Sendable, Equatable {
     }
     public var prompt: PromptChoice
     public var additionalInstructions: String
+    /// Combined lessons: recordings to leave out of what OpenAI reads. nil = keep the lesson's choice.
+    public var notesExcludedRecordingIds: Set<UUID>?
 
-    public init(prompt: PromptChoice = .current, additionalInstructions: String = "") {
+    public init(prompt: PromptChoice = .current, additionalInstructions: String = "", notesExcludedRecordingIds: Set<UUID>? = nil) {
         self.prompt = prompt
         self.additionalInstructions = additionalInstructions
+        self.notesExcludedRecordingIds = notesExcludedRecordingIds
     }
 }
 
@@ -37,11 +40,9 @@ public enum RegenerationError: Error, LocalizedError, Equatable {
 /// Regenerating notes from the saved local transcript (no re-transcription), local version
 /// history, and queuing replacements of website notes.
 public enum NotesRegeneration {
-    static func context(for lesson: Lesson, job: Job, mapping: StudentMapping?, materials: [ContextMaterial] = []) -> NotesRequestContext {
-        let recs = lesson.recordings(for: job)
-        let summary = recs.count > 1
-            ? "\(recs.count) recordings combined in order (\(recs.map(\.filename).joined(separator: ", ")))"
-            : (recs.first.map { "\($0.filename), \(CoreFormat.duration($0.durationSec))" } ?? "")
+    static func context(for lesson: Lesson, job: Job, mapping: StudentMapping?, materials: [ContextMaterial] = [],
+                        excluding: Set<UUID>? = nil) -> NotesRequestContext {
+        let summary = NotesInput.recordingSummary(lesson: lesson, job: job, excluding: excluding)
         return NotesRequestContext(pupilName: lesson.pupilName, pupilContext: mapping?.context ?? "",
                                    lessonDate: lesson.lessonDate, recordingSummary: summary, materials: materials)
     }
@@ -66,9 +67,17 @@ public enum NotesRegeneration {
         case .temporary(let text):
             prompt = PromptResolver.temporary(text, additionalInstructions: options.additionalInstructions)
         }
+        // A new choice of recordings is kept for the lesson (and for later regenerations).
+        var excluded: Set<UUID>? = nil
+        if let choice = options.notesExcludedRecordingIds, lesson.mode == .combined {
+            let ids = lesson.recordings(for: job).map(\.id)
+            let kept = ids.filter { choice.contains($0) }
+            excluded = Set(kept.count < ids.count ? kept : [])
+            store.updateJob(id: jobId, now: now) { $0.notesExcludedRecordingIds = kept.isEmpty || kept.count == ids.count ? nil : kept }
+        }
         let produced = try await UsageContext.$current.withValue(UsageContext(lessonId: lesson.id, jobId: jobId, purpose: .regenerate)) {
-            try await producer.produceNotes(transcript: transcript.renderedText(timeZone: lesson.timeZone),
-                                            context: context(for: lesson, job: job, mapping: mapping, materials: materials),
+            try await producer.produceNotes(transcript: NotesInput.transcriptText(transcript, lesson: lesson, job: job, excluding: excluded),
+                                            context: context(for: lesson, job: job, mapping: mapping, materials: materials, excluding: excluded),
                                             instructions: prompt.effectiveInstructions, progress: progress)
         }
         let extra = options.additionalInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -206,6 +215,7 @@ public enum NotesRegeneration {
         var settings = store.settings
         settings.timeZoneIdentifier = lesson.timeZoneIdentifier
         var newLesson = try LessonFactory.make(c, settings: settings, held: false, now: now, reprocessOf: lesson.id)
+        newLesson.jobs[0].notesExcludedRecordingIds = NotesInput.remapExclusions(job.notesExcludedRecordingIds, from: lesson.recordings(for: job), to: recs)
         newLesson.jobs[0].stage = held ? .held : .submitting
         newLesson.jobs[0].notes = notes
         newLesson.jobs[0].summaryModel = version?.model ?? job.summaryModel

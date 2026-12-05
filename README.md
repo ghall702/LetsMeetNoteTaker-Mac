@@ -11,7 +11,7 @@ writes structured revision notes with OpenAI and sends them to LetsMeet, where t
 
 [![Download for Mac](https://img.shields.io/badge/Download-macOS%20DMG-2F4135?style=for-the-badge&logo=apple&logoColor=white)](../../releases)
 &nbsp;
-![Version 2.0](https://img.shields.io/badge/version-2.0-9FB096?style=for-the-badge)
+![Version 2.1](https://img.shields.io/badge/version-2.1-9FB096?style=for-the-badge)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%20Sonoma%2B-5F6B64?style=for-the-badge)
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native-5F6B64?style=for-the-badge)
 
@@ -62,7 +62,7 @@ When Zoom finishes converting, a notification offers **Review**. The Confirm scr
 <td width="50%"><img src="docs/images/confirm-files.jpg" alt="Confirm screen with lesson files added as cards"><br><sub><b>2 · Add lesson files</b> — for each file, say what it is (colour-coded), and whether the AI reads it and the pupil gets it.</sub></td>
 </tr>
 <tr>
-<td><img src="docs/images/confirm-mp4.jpg" alt="Confirm screen with an extra MP4 added as Part 3"><br><sub><b>3 · Add another recording</b> — drop an MP4 (or M4A) onto the recordings, or choose one. It joins as the next part; drag to reorder, and pick Combine or Separate.</sub></td>
+<td><img src="docs/images/confirm-mp4.jpg" alt="Confirm screen with an extra MP4 added as Part 3"><br><sub><b>3 · Add another recording</b> — drop an MP4 (or M4A) onto the recordings, or choose one. It joins as the next part; drag to reorder. <b>Combine</b>: untick “In notes” on a recording (say, the chat before the lesson) and it’s still transcribed and in the video, but the notes are written only from the rest. <b>Separate</b>: each part gets its own lesson files.</sub></td>
 <td valign="middle"><b>4 · Confirm & process</b><br><br>The line at the bottom sums it up (or says what is still needed). Press <b>Confirm & process</b> and the lesson slides onto the Dashboard: transcribed on the Mac, notes written, sent to LetsMeet to wait for your approval. A notification tells you when it's there.</td>
 </tr>
 </table>

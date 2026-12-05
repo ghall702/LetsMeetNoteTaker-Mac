@@ -83,6 +83,12 @@ struct ConfirmationScreen: View {
         return model.store.mapping(id: o.mappingId)?.displayName ?? o.name
     }
 
+    /// Combined lessons: recordings (row ids) transcribed and uploaded but left out of the AI notes.
+    @State private var notesExcluded = Set<String>()
+    /// Separate lessons: each part's own files (keyed by recording row id).
+    @State private var partFiles: [String: [PendingAttachment]] = [:]
+    @State private var filePart: String?
+    @State private var askWhereFilesGo = false
     @State private var showDatePicker = false
     @State private var showTimePicker = false
     @Environment(\.colorScheme) private var colorScheme
@@ -109,6 +115,13 @@ struct ConfirmationScreen: View {
         .task { await load() }
         .sheet(item: $previewItem) { row in
             PreviewSheet(url: URL(fileURLWithPath: row.rec.path), title: row.rec.filename)
+        }
+        .confirmationDialog("Where should your lesson files go?", isPresented: $askWhereFilesGo) {
+            Button("Keep them on Part 1") { splitFiles(copyToEveryPart: false) }
+            Button("Copy them to every part") { splitFiles(copyToEveryPart: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("With separate notes, each part can have its own files.")
         }
         .alert("Already processed", isPresented: Binding(get: { duplicateMessage != nil }, set: { if !$0 { duplicateMessage = nil } })) {
             Button("Cancel", role: .cancel) { duplicateMessage = nil }
@@ -273,7 +286,7 @@ struct ConfirmationScreen: View {
             HStack {
                 sectionHeader("Recordings", icon: "video", tone: .sand)
                 Spacer()
-                if selectedRows.count > 1 { ModeSwitch(mode: $mode).transition(.opacity) }
+                if selectedRows.count > 1 { ModeSwitch(mode: modeBinding).transition(.opacity) }
             }
             .padding(.bottom, 6)
             ForEach(rows) { row in
@@ -334,6 +347,9 @@ struct ConfirmationScreen: View {
             }
             .layoutPriority(1)
             Spacer(minLength: 6)
+            if included && effectiveMode == .combined && selectedRows.count > 1 {
+                inNotesChip(row)
+            }
             if let part, selectedRows.count > 1 {
                 Pill(text: "Part \(part + 1)", tone: Self.partTones[part % Self.partTones.count]).fixedSize()
             }
@@ -346,6 +362,29 @@ struct ConfirmationScreen: View {
         .padding(.vertical, 12)
         .opacity(included ? 1 : 0.5)
         .contentShape(Rectangle())
+    }
+
+    /// "In notes" / "Not in notes" for one recording of a combined lesson.
+    func inNotesChip(_ row: RecordingRow) -> some View {
+        let on = !notesExcluded.contains(row.id)
+        return Button {
+            withAnimation(Theme.spring) { if on { notesExcluded.insert(row.id) } else { notesExcluded.remove(row.id) } }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: on ? "sparkles" : "minus.circle").font(.system(size: 10, weight: .semibold))
+                Text(on ? "In notes" : "Not in notes")
+            }
+            .font(.system(size: 11.5, weight: .medium))
+            .padding(.horizontal, 8).padding(.vertical, 3.5)
+            .background(Capsule().fill(on ? Theme.lavender : Theme.line2))
+            .foregroundStyle(on ? Theme.lavInk : Theme.ink3)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(on ? "The notes are written from this recording. Click to leave it out — it's still transcribed and uploaded with the video."
+                 : "Left out of the notes, but still transcribed and uploaded with the video. Click to include it.")
+        .accessibilityLabel(on ? "In notes" : "Not in notes")
     }
 
     func thumbnail(_ row: RecordingRow) -> some View {
@@ -396,17 +435,18 @@ struct ConfirmationScreen: View {
                 Text("Optional").font(.system(size: 12)).foregroundStyle(Theme.ink3)
             }
             .padding(.bottom, 6)
-            if files.isEmpty {
+            if separateFiles && selectedRows.count > 1 { partTabs.padding(.bottom, 4) }
+            if shownFiles.isEmpty {
                 emptyFiles.padding(.top, 8)
             } else {
-                ForEach($files) { $f in
+                ForEach(shownFilesBinding) { $f in
                     VStack(spacing: 0) {
-                        FileRow(file: $f) { withAnimation(Theme.spring) { files.removeAll { $0.id == f.id } } }
+                        FileRow(file: $f) { removeFile(f.id) }
                         Divider().overlay(Theme.line2)
                     }
                     .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                 }
-                if files.count < LibraryStore.maxStoredFiles {
+                if shownFiles.count < LibraryStore.maxStoredFiles {
                     addLine(filesDropTargeted ? "Release to add" : "Add files — or drop them here", tone: .lavender, active: filesDropTargeted) {
                         withAnimation(Theme.spring) { addFiles(AttachmentPicker.choose()) }
                     }
@@ -414,9 +454,6 @@ struct ConfirmationScreen: View {
             }
             if let fileError {
                 Label(fileError, systemImage: "exclamationmark.triangle").font(.system(size: 11.5)).foregroundStyle(Theme.clayInk)
-            }
-            if effectiveMode == .separate && !files.isEmpty {
-                Text("With separate processing, the files are added to every part.").font(.system(size: 11)).foregroundStyle(Theme.ink3)
             }
         }
         .padding(12)
@@ -432,7 +469,45 @@ struct ConfirmationScreen: View {
             }
             return true
         }
-        .animation(Theme.spring, value: files.map(\.id))
+        .animation(Theme.spring, value: shownFiles.map(\.id))
+        .animation(Theme.spring, value: activePart)
+    }
+
+    /// Part 1 / Part 2 … — which part's files are shown (separate lessons).
+    var partTabs: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            FlowPills(spacing: 6) {
+                ForEach(Array(selectedRows.enumerated()), id: \.element.id) { i, row in
+                    partTab(i, row)
+                }
+            }
+            if let row = selectedRows.first(where: { $0.id == activePart }) {
+                Text("Files for this part only · \(row.rec.filename)").font(.system(size: 11)).foregroundStyle(Theme.ink3).lineLimit(1)
+            }
+        }
+    }
+
+    func partTab(_ i: Int, _ row: RecordingRow) -> some View {
+        let on = row.id == activePart
+        let tone = Self.partTones[i % Self.partTones.count]
+        let n = partFiles[row.id]?.count ?? 0
+        return Button { withAnimation(Theme.spring) { filePart = row.id } } label: {
+            HStack(spacing: 5) {
+                Text("Part \(i + 1)").font(.system(size: 12, weight: on ? .semibold : .medium))
+                if n > 0 {
+                    Text("\(n)").font(.system(size: 10.5, weight: .bold))
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Capsule().fill(Theme.raised.opacity(0.7)))
+                }
+            }
+            .foregroundStyle(on ? tone.ink : Theme.ink2)
+            .padding(.horizontal, 11).padding(.vertical, 5)
+            .background(Capsule().fill(on ? tone.fill : Theme.line2.opacity(0.6)))
+            .overlay(Capsule().strokeBorder(tone.ink.opacity(on ? 0.35 : 0)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     var emptyFiles: some View {
@@ -499,7 +574,10 @@ struct ConfirmationScreen: View {
         if n != 1 { s = "\(n) recordings " + how }
         let total = selectedRows.compactMap(\.rec.durationSeconds).reduce(0, +)
         if total > 0 { s += " · \(Int((total / 60).rounded())) min" }
-        s += files.isEmpty ? " · no files" : " · \(files.count) file\(files.count == 1 ? "" : "s")"
+        let excludedCount = selectedRows.filter { notesExcluded.contains($0.id) }.count
+        if effectiveMode == .combined && excludedCount > 0 { s += " · notes from \(n - excludedCount)" }
+        let fileCount = totalFileCount
+        s += fileCount == 0 ? " · no files" : " · \(fileCount) file\(fileCount == 1 ? "" : "s")"
         return s
     }
 
@@ -507,6 +585,9 @@ struct ConfirmationScreen: View {
         if studentId.isEmpty { return "Choose the pupil first" }
         if selection.isEmpty { return "Include at least one recording" }
         if effectiveMode == nil { return "Choose Combine or Separate for the recordings" }
+        if effectiveMode == .combined && selectedRows.allSatisfy({ notesExcluded.contains($0.id) }) {
+            return "Mark at least one recording “In notes”"
+        }
         if session.inferredDate.needsReview && !dateChecked { return "Tick “I've checked the date”" }
         return nil
     }
@@ -536,6 +617,7 @@ struct ConfirmationScreen: View {
         if let s = inferred.startedAt { hasStartTime = true; startTime = s; lessonDate = s }
         suggestions = MappingMatcher.rank(MatchContext(session: session), mappings: model.mappings, rooms: model.rooms)
         if DemoData.mode == "mp4" {
+            if let first = rows.first { notesExcluded = [first.id] }
             rows.append(RecordingRow(rec: ScannedRecording(path: NSTemporaryDirectory() + "Phone recording.mp4", fileSize: 88_000_000, durationSeconds: 401),
                                      addedByUser: true))
         }
@@ -628,17 +710,93 @@ struct ConfirmationScreen: View {
         group.notify(queue: .main) { handle(box.all) }
     }
 
+    /// Adds files to the list being shown: the lesson's, or (separate lessons) the selected part's.
     func addFiles(_ urls: [URL]) {
         fileError = nil
         var problems: [String] = []
+        var list = shownFiles
         for u in urls {
-            guard files.count < LibraryStore.maxStoredFiles else { problems.append(AttachmentRules.Problem.tooMany.localizedDescription); break }
+            guard list.count < LibraryStore.maxStoredFiles else { problems.append(AttachmentRules.Problem.tooMany.localizedDescription); break }
             let name = AttachmentRules.storedFilename(u.lastPathComponent, pdfPreviewPrefix: model.settings.pdfPreviewPrefix)
             let size = AttachmentPicker.size(u)
             if let p = AttachmentRules.check(filename: name, byteCount: size) { problems.append(p.localizedDescription); continue }
-            files.append(PendingAttachment(url: u, filename: name, byteCount: size, role: AttachmentPicker.guessRole(name)))
+            list.append(PendingAttachment(url: u, filename: name, byteCount: size, role: AttachmentPicker.guessRole(name)))
         }
+        shownFilesBinding.wrappedValue = list
         if !problems.isEmpty { fileError = problems.joined(separator: " ") }
+    }
+
+    func removeFile(_ id: UUID) {
+        withAnimation(Theme.spring) { shownFilesBinding.wrappedValue.removeAll { $0.id == id } }
+    }
+
+    // MARK: Files per part (separate lessons)
+
+    var separateFiles: Bool { effectiveMode == .separate }
+
+    /// The part whose files are shown; nil unless the lesson is separate.
+    var activePart: String? {
+        guard separateFiles else { return nil }
+        if let p = filePart, selectedRows.contains(where: { $0.id == p }) { return p }
+        return selectedRows.first?.id
+    }
+
+    var shownFiles: [PendingAttachment] {
+        guard let p = activePart else { return files }
+        return partFiles[p] ?? []
+    }
+
+    var shownFilesBinding: Binding<[PendingAttachment]> {
+        Binding(get: { shownFiles }, set: { newValue in
+            if let p = activePart { partFiles[p] = newValue } else { files = newValue }
+        })
+    }
+
+    var totalFileCount: Int {
+        guard separateFiles else { return files.count }
+        return selectedRows.reduce(0) { $0 + (partFiles[$1.id]?.count ?? 0) }
+    }
+
+    /// Switching to Separate with files already added asks where they go; switching back
+    /// gathers every part's files into one list.
+    var modeBinding: Binding<ProcessingMode?> {
+        Binding(get: { mode }, set: { newMode in
+            if newMode == .separate && mode != .separate && !files.isEmpty && selectedRows.count > 1 {
+                askWhereFilesGo = true
+                return
+            }
+            if newMode != .separate && mode == .separate { gatherPartFiles() }
+            if newMode == .separate && mode != .separate { startPartFiles(copyToEveryPart: false) }
+            withAnimation(Theme.spring) { mode = newMode }
+        })
+    }
+
+    func splitFiles(copyToEveryPart: Bool) {
+        startPartFiles(copyToEveryPart: copyToEveryPart)
+        withAnimation(Theme.spring) { mode = .separate }
+    }
+
+    func startPartFiles(copyToEveryPart: Bool) {
+        let ids = selectedRows.map(\.id)
+        var out: [String: [PendingAttachment]] = [:]
+        for (i, id) in ids.enumerated() {
+            let keep = i == 0 || copyToEveryPart
+            out[id] = keep ? files.map { f -> PendingAttachment in var c = f; c.id = UUID(); return c } : []
+        }
+        partFiles = out
+        files = []
+        filePart = ids.first
+    }
+
+    func gatherPartFiles() {
+        var merged = files
+        for row in selectedRows {
+            for f in partFiles[row.id] ?? [] where merged.count < LibraryStore.maxStoredFiles && !merged.contains(where: { $0.url == f.url }) {
+                merged.append(f)
+            }
+        }
+        files = merged
+        partFiles = [:]
     }
 
     func confirm() async {
@@ -681,17 +839,27 @@ struct ConfirmationScreen: View {
         }
         let source: DateSource = (session.inferredDate.needsReview || !hasStartTime && session.inferredDate.startedAt != nil) ? .manual : session.inferredDate.source
         let name = model.store.mapping(id: option.mappingId)?.displayName ?? option.roomName
-        let confirmation = LessonConfirmation(roomId: option.roomId, roomName: option.roomName, studentId: option.mappingId,
+        var confirmation = LessonConfirmation(roomId: option.roomId, roomName: option.roomName, studentId: option.mappingId,
                                               pupilName: name,
                                               lessonDate: dateString, startedAt: started, dateSource: source, mode: mode,
                                               meetingTopic: session.topic, sourceFolder: session.folderPath, recordings: refs)
+        if mode == .combined {
+            confirmation.notesExcludedRecordingIds = Set(zip(current, refs).filter { notesExcluded.contains($0.0.id) }.map { $0.1.id })
+        }
         do {
             let lesson = try model.confirm(confirmation, remember: remember ? MatchContext(session: session) : nil,
                                            createMappingName: option.mappingId == nil ? option.roomName : nil)
-            if !files.isEmpty {
-                let failures = await model.attach(files, to: lesson)
-                if !failures.isEmpty { model.banner = "Some lesson files could not be added: " + failures.joined(separator: " ") }
+            var failures: [String] = []
+            if mode == .separate {
+                // Each part gets its own files (jobs are in the same order as the recordings).
+                for (i, job) in lesson.jobs.enumerated() where i < current.count {
+                    let partList = partFiles[current[i].id] ?? []
+                    if !partList.isEmpty { failures += await model.attach(partList, to: lesson, onlyJob: job.id) }
+                }
+            } else if !files.isEmpty {
+                failures = await model.attach(files, to: lesson)
             }
+            if !failures.isEmpty { model.banner = "Some lesson files could not be added: " + failures.joined(separator: " ") }
             if let onClose { onClose() }
             withAnimation(Theme.spring) {
                 if onClose == nil {

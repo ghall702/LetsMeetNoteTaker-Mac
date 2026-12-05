@@ -596,9 +596,9 @@ final class AppModel: ObservableObject {
     // MARK: Lesson files
 
     /// Copies files chosen in the Confirm sheet into every part of the lesson (off the main thread).
-    func attach(_ files: [PendingAttachment], to lesson: Lesson) async -> [String] {
+    func attach(_ files: [PendingAttachment], to lesson: Lesson, onlyJob: UUID? = nil) async -> [String] {
         let store = self.store
-        let jobIds = lesson.jobs.map(\.id)
+        let jobIds = onlyJob.map { [$0] } ?? lesson.jobs.map(\.id)
         return await Task.detached(priority: .userInitiated) { () -> [String] in
             var failures: [String] = []
             for f in files {

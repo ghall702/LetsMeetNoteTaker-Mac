@@ -14,6 +14,8 @@ public struct LessonConfirmation: Sendable {
     public var sourceFolder: String
     /// Selected recordings in the order to process (chronological / as reordered).
     public var recordings: [RecordingRef]
+    /// Combined mode: recordings transcribed and uploaded but left out of what OpenAI reads.
+    public var notesExcludedRecordingIds: Set<UUID> = []
 
     public init(roomId: String, roomName: String, studentId: UUID?, pupilName: String, lessonDate: String, startedAt: Date?,
                 dateSource: DateSource, mode: ProcessingMode, meetingTopic: String, sourceFolder: String, recordings: [RecordingRef]) {
@@ -67,7 +69,13 @@ public enum LessonFactory {
         switch c.mode {
         case .single, .combined:
             let id = SubmissionID.make(installId: settings.installId, lessonDate: c.lessonDate, startedAt: c.startedAt, timeZone: tz, partLetter: "a")
-            jobs.append(Job(submissionId: id, partLetter: "a", recordingIds: recs.map(\.id), stage: stage, createdAt: now))
+            var job = Job(submissionId: id, partLetter: "a", recordingIds: recs.map(\.id), stage: stage, createdAt: now)
+            if c.mode == .combined {
+                let excluded = recs.map(\.id).filter { c.notesExcludedRecordingIds.contains($0) }
+                // At least one recording is always written up.
+                if !excluded.isEmpty && excluded.count < recs.count { job.notesExcludedRecordingIds = excluded }
+            }
+            jobs.append(job)
         case .separate:
             for (i, r) in recs.enumerated() {
                 let letter = SubmissionID.partLetter(i)
@@ -91,9 +99,11 @@ public enum LessonFactory {
     /// "Reprocess anyway": a brand-new lesson with brand-new submission ids.
     public static func reprocess(_ lesson: Lesson, settings: AppSettings, held: Bool, now: Date = Date()) throws -> Lesson {
         let recs = lesson.recordings.map { r -> RecordingRef in var c = r; c.id = UUID(); return c }
-        let c = LessonConfirmation(roomId: lesson.roomId, roomName: lesson.roomName, studentId: lesson.studentId, pupilName: lesson.pupilName,
+        var c = LessonConfirmation(roomId: lesson.roomId, roomName: lesson.roomName, studentId: lesson.studentId, pupilName: lesson.pupilName,
                                    lessonDate: lesson.lessonDate, startedAt: lesson.startedAt, dateSource: lesson.dateSource, mode: lesson.mode,
                                    meetingTopic: lesson.meetingTopic, sourceFolder: lesson.sourceFolder, recordings: recs)
+        let excluded = lesson.jobs.flatMap { $0.notesExcludedRecordingIds ?? [] }
+        c.notesExcludedRecordingIds = Set(NotesInput.remapExclusions(excluded, from: lesson.recordings, to: recs) ?? [])
         return try make(c, settings: settings, held: held, now: now, reprocessOf: lesson.id)
     }
 }

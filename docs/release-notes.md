@@ -9,7 +9,12 @@
 3. First launch only: macOS blocks apps that are not notarised. Open **System Settings → Privacy & Security** and click **Open Anyway**.
 4. If macOS asks whether the app may use its saved keychain items, click **Always Allow**.
 
-### What's in 2.0 — a fresh look
+### What's in 2.1 — split lessons
+- **Combined lessons: choose what the notes are about.** Each recording has an **In notes** tick. Untick one (for example the chat before the lesson) and it is still transcribed, kept in the full transcript on LetsMeet and joined into the lesson video, but OpenAI writes the notes only from the recordings you ticked.
+- **Separate lessons: files for each part.** Choose Separate and the files panel shows Part 1, Part 2… — add different slides, pupil work or model answers to each part. If you'd already added files, you're asked whether to keep them on Part 1 or copy them to every part.
+- **Regenerate Notes** on a combined lesson shows the same ticks, starting from what you chose; a new choice is kept for the lesson.
+
+### Also in 2.0 — a fresh look
 - **Redesigned throughout:** a calm botanical look with soft cards, a serif for headings and gentle animations as things arrive, move and finish.
 - **New logo and menu-bar icon:** a page with a sprig. The menu-bar icon is wide, follows light and dark menu bars, shows a dot while lessons are processing and an exclamation mark when one needs you.
 - **Dashboard:** a greeting, a "ready for you" panel for new lessons, counts for transcribing / writing notes / sent today, an "In progress" list showing each lesson's step, and side cards for OpenAI today, what needs you and lesson videos.
