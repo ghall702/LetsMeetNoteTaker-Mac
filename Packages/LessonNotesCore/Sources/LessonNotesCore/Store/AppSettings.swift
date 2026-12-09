@@ -57,6 +57,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var pdfPreviewPrefix: Bool = true
     /// Lesson video uploads (automatic and historical backfill).
     public var video = VideoSettings()
+    /// Start transcribing new Zoom recordings as soon as they're found, before they're confirmed.
+    public var earlyTranscription: Bool = true
 
     public init() {}
 
@@ -76,7 +78,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case websiteBaseURL, openAIModel, reasoningEffort, globalPrompt, transcriptionModel, transcriptionLanguage, zoomFolderPath,
              zoomFolderBookmark, watchFolder, autoProcessAfterConfirm, retention, timeZoneIdentifier,
              chunkThresholdTokens, maxConcurrentJobs, onboardingCompleted, installId, notifyOnSubmitted, maxOutputTokens, maxConcurrentTranscriptions, usage,
-             openAIPaused, openAIPauseAllowsToday, pdfPreviewPrefix, video
+             openAIPaused, openAIPauseAllowsToday, pdfPreviewPrefix, video, earlyTranscription
     }
 
     public init(from decoder: Decoder) throws {
@@ -106,5 +108,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
         openAIPauseAllowsToday = try c.decodeIfPresent(Bool.self, forKey: .openAIPauseAllowsToday) ?? d.openAIPauseAllowsToday
         pdfPreviewPrefix = try c.decodeIfPresent(Bool.self, forKey: .pdfPreviewPrefix) ?? d.pdfPreviewPrefix
         video = (try? c.decodeIfPresent(VideoSettings.self, forKey: .video)) ?? d.video
+        earlyTranscription = try c.decodeIfPresent(Bool.self, forKey: .earlyTranscription) ?? d.earlyTranscription
     }
 }

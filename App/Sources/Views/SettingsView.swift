@@ -378,6 +378,17 @@ struct TranscriptionSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
+                Toggle("Start transcribing new recordings straight away", isOn: Binding(get: { model.settings.earlyTranscription }, set: { v in
+                    model.updateSettings { $0.earlyTranscription = v }
+                    model.refreshEarlyTranscription()
+                }))
+            } header: {
+                Text("Transcribe in advance")
+            } footer: {
+                Text("As soon as a Zoom recording is found, it's transcribed in the background — before you say whose lesson it is — so confirming only has to write the notes. Lessons you've confirmed always go first. The transcripts are kept in the app's data folder (not the Zoom folder), deleted once used or if you dismiss the recording, and after 3 weeks if never used.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
                 Picker("Maximum simultaneous transcriptions", selection: Binding(get: { model.settings.maxConcurrentTranscriptions }, set: { v in
                     model.updateSettings { $0.maxConcurrentTranscriptions = v }
                     Task { await model.engine.tick() }

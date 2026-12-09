@@ -115,6 +115,9 @@ final class AppModel: ObservableObject {
     @Published var banner: String?
     /// Short confirmation that slides up from the bottom of the main window.
     @Published var toast: Toast?
+    /// Recordings transcribed ahead of confirmation, by file path.
+    @Published var earlyStatus: [String: EarlyTranscriptStatus] = [:]
+    private var earlyRequested: Set<String> = []
     /// Screenshot mode only: open the draft review sheet automatically.
     @Published var demoReviewDraft = false
     @Published var demoRegenerateOptions = false
@@ -340,6 +343,55 @@ final class AppModel: ObservableObject {
         if newSettings != settings { settings = newSettings }
         detections = store.detections.sorted { $0.detectedAt > $1.detectedAt }
         modelList = store.modelList
+        syncEarlyTranscription()
+    }
+
+    /// The recordings of each waiting detection that would go into the lesson (Zoom's audio-only
+    /// duplicates are left out).
+    func earlyRequests(for d: PendingDetection) -> [EarlyTranscriptionRequest] {
+        SessionGrouper.group(d.recordings, timeZone: settings.timeZone).flatMap(\.recordings).map(EarlyTranscriptionRequest.init)
+    }
+
+    /// Asks the engine to transcribe new detections in advance, and forgets ones that are gone.
+    private func syncEarlyTranscription() {
+        guard engine != nil, !isDemo else { return }
+        let reqs = detections.flatMap(earlyRequests(for:))
+        let paths = Set(reqs.map(\.path))
+        guard paths != earlyRequested else { return }
+        let gone = Array(earlyRequested.subtracting(paths))
+        earlyRequested = paths
+        let engine = self.engine!
+        Task {
+            if !gone.isEmpty { await engine.forgetEarly(paths: gone, deleteTranscripts: false) }
+            await engine.requestEarlyTranscription(reqs)
+        }
+    }
+
+    /// After the setting changes: start (or report) early transcription for what's waiting.
+    func refreshEarlyTranscription() {
+        earlyRequested = []
+        syncEarlyTranscription()
+    }
+
+    /// Early transcription state for a detection: ready when every recording is done.
+    func earlySummary(for d: PendingDetection) -> EarlyTranscriptStatus? {
+        let statuses = earlyRequests(for: d).map { earlyStatus[$0.path] }
+        guard !statuses.isEmpty, statuses.allSatisfy({ $0 != nil }) else {
+            return statuses.contains { $0 != nil } ? .queued : nil
+        }
+        let all = statuses.compactMap { $0 }
+        if all.allSatisfy({ $0 == .ready }) { return .ready }
+        if let f = all.first(where: { if case .failed = $0 { return true }; return false }) { return f }
+        var done = 0.0
+        for s in all {
+            switch s {
+            case .ready: done += 1
+            case .transcribing(let p): done += p
+            default: break
+            }
+        }
+        let anyRunning = all.contains { if case .transcribing = $0 { return true }; return false } || all.contains(.ready)
+        return anyRunning ? .transcribing(done / Double(all.count)) : .queued
     }
 
     private func handle(_ event: EngineEvent) {
@@ -371,6 +423,8 @@ final class AppModel: ObservableObject {
             if let l = store.lesson(containingJob: id) {
                 NotificationService.shared.notify(title: "Replacing notes needs attention", body: "\(l.pupilName): \(message)", lessonId: l.id)
             }
+        case .early(let path, let status):
+            earlyStatus[path] = status
         case .idle:
             break
         }
@@ -564,6 +618,10 @@ final class AppModel: ObservableObject {
     }
 
     func dismissDetection(_ d: PendingDetection) {
+        // Not a lesson: stop transcribing it and delete what was transcribed in advance.
+        let paths = earlyRequests(for: d).map(\.path)
+        earlyRequested.subtract(paths)
+        if let engine { Task { await engine.forgetEarly(paths: paths, deleteTranscripts: true) } }
         store.removeDetection(folderPath: d.folderPath)
         detection.markHandled(d.folderPath)
     }

@@ -7,7 +7,8 @@ switch versions.
 
 | Version | Date | What changed | Download | Look |
 |---|---|---|---|---|
-| **2.1** | Dec 2026 | Split lessons: per-recording "In notes" ticks for combined lessons (the rest is still transcribed and uploaded); separate lessons get their own files per part; Regenerate can change which recordings are used | latest build on [Releases](https://github.com/ghall702/LetsMeetNoteTaker-Mac/releases) | [README](README.md) |
+| **2.2** | Dec 2026 | New Zoom recordings are transcribed in the background as soon as they're found, so confirming a lesson goes straight to writing the notes | latest build on [Releases](https://github.com/ghall702/LetsMeetNoteTaker-Mac/releases) | [README](README.md) |
+| 2.1 | Dec 2026 | Split lessons: per-recording "In notes" ticks for combined lessons (the rest is still transcribed and uploaded); separate lessons get their own files per part; Regenerate can change which recordings are used | [build 33](https://github.com/ghall702/LetsMeetNoteTaker-Mac/releases/tag/build-33) | |
 | 2.0 | Nov 2026 | Redesign: botanical look, new logo and landscape menu-bar icon, calm full-window Confirm screen with colour-coded lesson files and drag-and-drop MP4s, gentle animations throughout | [build 31](https://github.com/ghall702/LetsMeetNoteTaker-Mac/releases/tag/build-31) | [2.0 README](https://github.com/ghall702/LetsMeetNoteTaker-Mac/blob/d23d8dd/README.md) |
 | 1.10 | 15 Nov 2026 | Video dashboard: media-server storage, video counts, bandwidth, per-lesson upload progress | [build 24](https://github.com/ghall702/LetsMeetNoteTaker-Mac/releases/tag/build-24) | [1.10 README & screenshots](docs/versions/v1.10/README.md) · [source](https://github.com/ghall702/LetsMeetNoteTaker-Mac/tree/96f8369) |
 | 1.9 | 15 Nov 2026 | Lesson videos uploaded to LetsMeet notes; combined lessons joined into one video; historical backfill | [build 21](https://github.com/ghall702/LetsMeetNoteTaker-Mac/releases/tag/build-21) | |

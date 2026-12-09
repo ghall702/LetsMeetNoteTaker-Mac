@@ -598,7 +598,13 @@ struct ConfirmationScreen: View {
 
     func rowDetail(_ row: RecordingRow) -> String {
         let prefix: String = row.addedByUser ? "Added by you · " : ""
-        return prefix + detail(row.rec)
+        var text: String = prefix + detail(row.rec)
+        switch model.earlyStatus[row.rec.path] {
+        case .ready: text += " · transcribed ✓"
+        case .transcribing(let p): text += " · transcribing \(Int((p * 100).rounded()))%"
+        default: break
+        }
+        return text
     }
 
     func detail(_ r: ScannedRecording) -> String {

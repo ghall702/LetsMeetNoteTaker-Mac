@@ -130,6 +130,8 @@ public enum EngineEvent: Sendable, Equatable {
     case failed(jobId: UUID, message: String)
     case replaced(jobId: UUID)
     case replacementNeedsAttention(jobId: UUID, message: String)
+    /// A recording being transcribed ahead of confirmation (nil status: no longer tracked).
+    case early(path: String, status: EarlyTranscriptStatus?)
     case idle
 }
 
@@ -171,6 +173,13 @@ public actor JobEngine {
     private var loopTask: Task<Void, Never>?
     private var eventHandler: (@Sendable (EngineEvent) -> Void)?
     public private(set) var isPaused = false
+
+    // Early transcription: recordings found in the Zoom folder are transcribed before they are
+    // confirmed, one at a time, only while no confirmed lesson is waiting for Whisper.
+    private var earlyQueue: [EarlyTranscriptionRequest] = []
+    private var earlyCurrent: (path: String, task: Task<Void, Never>)?
+    public private(set) var earlyStatus: [String: EarlyTranscriptStatus] = [:]
+    private var earlyPurged = false
 
     /// Seconds between lesson-length requests (keeps well under the 60 requests/minute limit).
     let lessonLengthPacing: TimeInterval
@@ -237,6 +246,118 @@ public actor JobEngine {
 
     public var activeJobIds: [UUID] { Array(running.keys) }
 
+    // MARK: Early transcription
+
+    /// Queues recordings found in the Zoom folder (already transcribed ones are reported ready).
+    public func requestEarlyTranscription(_ requests: [EarlyTranscriptionRequest]) {
+        let early = store.earlyTranscripts
+        if !earlyPurged {
+            earlyPurged = true
+            early.purge(olderThan: now().addingTimeInterval(-EarlyTranscriptStore.keepFor))
+        }
+        let settings = store.settings
+        for r in requests {
+            if earlyStatus[r.path] != nil { continue }
+            if let t = early.find(sha256: nil, path: r.path, fileSize: r.fileSize),
+               t.matches(model: settings.transcriptionModel, language: settings.transcriptionLanguage) {
+                setEarly(r.path, .ready)
+                continue
+            }
+            guard settings.earlyTranscription else { continue }
+            earlyQueue.append(r)
+            setEarly(r.path, .queued)
+        }
+        tick()
+    }
+
+    /// Stops tracking recordings that are no longer waiting (dismissed: their early transcripts are deleted).
+    public func forgetEarly(paths: [String], deleteTranscripts: Bool) {
+        let set = Set(paths)
+        earlyQueue.removeAll { set.contains($0.path) }
+        if let c = earlyCurrent, set.contains(c.path) { c.task.cancel() }
+        if deleteTranscripts { store.earlyTranscripts.remove(paths: set) }
+        for p in set where earlyStatus[p] != nil { setEarly(p, nil) }
+    }
+
+    private func setEarly(_ path: String, _ status: EarlyTranscriptStatus?) {
+        earlyStatus[path] = status
+        emit(.early(path: path, status: status))
+    }
+
+    /// Starts the next early transcription when Whisper isn't needed by a confirmed lesson.
+    private func startEarlyIfIdle(transcriptionLimit: Int) {
+        guard earlyCurrent == nil, !earlyQueue.isEmpty, store.settings.earlyTranscription,
+              deps.memoryPressure() != .critical, transcribingJobs.count < transcriptionLimit else { return }
+        let t = now()
+        let waiting = store.allLessons.flatMap(\.jobs).contains {
+            $0.stage.isActive && running[$0.id] == nil && needsTranscription($0) && ($0.nextAttemptAt ?? .distantPast) <= t
+        }
+        guard !waiting else { return }
+        let r = earlyQueue.removeFirst()
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.runEarly(r)
+        }
+        earlyCurrent = (r.path, task)
+    }
+
+    private func runEarly(_ r: EarlyTranscriptionRequest) async {
+        let early = store.earlyTranscripts
+        let settings = store.settings
+        let model = settings.transcriptionModel, language = settings.transcriptionLanguage
+        let path = r.path
+        let handler = eventHandler
+        setEarly(path, .transcribing(0))
+        let dir = tempRoot.appendingPathComponent("early-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        do {
+            let url = URL(fileURLWithPath: path)
+            let sha = try await Task.detached(priority: .utility) { try SHA256Hasher.hexOfFile(at: url) }.value
+            try Task.checkCancellation()
+            if let t = early.load(sha256: sha), t.matches(model: model, language: language) {
+                setEarly(path, .ready)
+            } else {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let rec = RecordingRef(filename: r.filename, path: path, durationSec: 0, recordedAt: nil, sha256: sha, fileSize: r.fileSize, order: 0)
+                let audio = try await deps.extractor.extractAudio(for: rec, into: dir) { p in
+                    handler?(.early(path: path, status: .transcribing(p * 0.1)))
+                }
+                try Task.checkCancellation()
+                let out = try await deps.transcriber.transcribe(audioURL: audio, language: language) { p in
+                    handler?(.early(path: path, status: .transcribing(0.1 + p * 0.9)))
+                }
+                try? FileManager.default.removeItem(at: audio)
+                try Task.checkCancellation()
+                try early.save(EarlyTranscript(sha256: sha, path: path, filename: r.filename, fileSize: r.fileSize,
+                                               requestedModel: model, requestedLanguage: language, modelId: out.modelId,
+                                               language: out.language, segments: out.segments, createdAt: now()))
+                setEarly(path, .ready)
+            }
+        } catch is CancellationError {
+            if earlyStatus[path] != nil { setEarly(path, nil) }
+        } catch {
+            setEarly(path, .failed(error.localizedDescription))
+        }
+        earlyCurrent = nil
+        tick()
+    }
+
+    /// An early transcript for this recording, if one exists for the current settings. If the
+    /// recording is being transcribed early right now, waits for that instead of starting again.
+    private func earlyTranscript(for rec: RecordingRef, jobId: UUID, label: String) async -> EarlyTranscript? {
+        let settings = store.settings
+        // Not started yet: the lesson transcribes it itself.
+        earlyQueue.removeAll { $0.path == rec.path }
+        if let c = earlyCurrent, c.path == rec.path {
+            update(jobId) { $0.stage = .transcribing; $0.statusMessage = "Finishing the transcript started earlier\(label)" }
+            await c.task.value
+        }
+        guard let t = store.earlyTranscripts.find(sha256: rec.sha256, path: rec.path, fileSize: rec.fileSize),
+              t.matches(model: settings.transcriptionModel, language: settings.transcriptionLanguage) else { return nil }
+        if let sha = rec.sha256, sha != t.sha256 { return nil }
+        return t
+    }
+
     // MARK: Scheduling
 
     /// A job needs Whisper only if no valid transcript is saved (the flag alone is not trusted).
@@ -279,7 +400,7 @@ public actor JobEngine {
         for job in candidates {
             let id = job.id
             if needsTranscription(job) {
-                guard transcribingJobs.count < transcriptionLimit else { continue }
+                guard transcribingJobs.count + (earlyCurrent == nil ? 0 : 1) < transcriptionLimit else { continue }
                 transcribingJobs.insert(id)
                 maxObservedTranscriptions = max(maxObservedTranscriptions, transcribingJobs.count)
                 running[id] = Task { [weak self] in
@@ -307,6 +428,7 @@ public actor JobEngine {
                 }
             }
         }
+        startEarlyIfIdle(transcriptionLimit: transcriptionLimit)
         // Queued website replacements (PATCH), for submitted notes.
         if online {
             let due = store.allLessons.flatMap(\.jobs).filter { j in
@@ -357,7 +479,7 @@ public actor JobEngine {
     public func runUntilIdle(maxRounds: Int = 200) async {
         for _ in 0..<maxRounds {
             tick()
-            let tasks = Array(running.values) + (lessonLengthTask.map { [$0] } ?? [])
+            let tasks = Array(running.values) + (lessonLengthTask.map { [$0] } ?? []) + (earlyCurrent.map { [$0.task] } ?? [])
             if tasks.isEmpty { return }
             for t in tasks { await t.value }
         }
@@ -558,10 +680,20 @@ public actor JobEngine {
         var modelId = ""
         var lang = language ?? "auto"
         let n = Double(recs.count)
+        var usedEarly: [String] = []
         for (i, rec) in recs.enumerated() {
             try Task.checkCancellation()
             let base = Double(i) / n
             let label = recs.count > 1 ? " (part \(i + 1) of \(recs.count))" : ""
+            if let early = await earlyTranscript(for: rec, jobId: job.id, label: label) {
+                modelId = early.modelId
+                lang = early.language
+                usedEarly.append(early.sha256)
+                parts.append(TranscriptPart(recordingId: rec.id, filename: rec.filename, recordedAt: rec.recordedAt,
+                                            durationSec: rec.durationSec, segments: early.segments))
+                emit(.progress(jobId: job.id, fraction: Double(i + 1) / n, message: "Using the transcript made in advance\(label)"))
+                continue
+            }
             update(job.id) { $0.stage = .extracting; $0.statusMessage = "Extracting audio\(label)" }
             emit(.progress(jobId: job.id, fraction: base, message: "Extracting audio\(label)"))
             let jobId = job.id
@@ -585,6 +717,7 @@ public actor JobEngine {
             throw PipelineError.noSpeech
         }
         try store.saveTranscript(stored)
+        for sha in usedEarly { store.earlyTranscripts.remove(sha256: sha) }
         update(job.id) {
             $0.stage = .summarising
             $0.statusMessage = nil

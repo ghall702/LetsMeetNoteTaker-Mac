@@ -9,7 +9,14 @@
 3. First launch only: macOS blocks apps that are not notarised. Open **System Settings → Privacy & Security** and click **Open Anyway**.
 4. If macOS asks whether the app may use its saved keychain items, click **Always Allow**.
 
-### What's in 2.1 — split lessons
+### What's in 2.2 — transcribed before you ask
+- **New recordings are transcribed straight away.** As soon as a finished Zoom recording is found, Lesson Notes starts transcribing it in the background — before you say whose lesson it is. When you confirm it later (an hour or a day later), the transcript is already there, so it goes straight to writing the notes.
+- The Dashboard and Confirm screen show progress ("transcribing 40%", "transcribed ✓").
+- Lessons you've confirmed always go first; transcribing in advance only uses the Mac when nothing confirmed is waiting, one recording at a time, and pauses with Pause Processing.
+- The early transcripts are kept in the app's own data folder (the Zoom folder isn't touched), used only if the transcription model and language haven't changed, deleted once used or when you dismiss a recording, and cleared after 3 weeks if never used.
+- On by default; turn it off in Settings → Transcription → Transcribe in advance.
+
+### Also in 2.1 — split lessons
 - **Combined lessons: choose what the notes are about.** Each recording has an **In notes** tick. Untick one (for example the chat before the lesson) and it is still transcribed, kept in the full transcript on LetsMeet and joined into the lesson video, but OpenAI writes the notes only from the recordings you ticked.
 - **Separate lessons: files for each part.** Choose Separate and the files panel shows Part 1, Part 2… — add different slides, pupil work or model answers to each part. If you'd already added files, you're asked whether to keep them on Part 1 or copy them to every part.
 - **Regenerate Notes** on a combined lesson shows the same ticks, starting from what you chose; a new choice is kept for the lesson.

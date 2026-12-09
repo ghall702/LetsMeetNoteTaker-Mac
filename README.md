@@ -11,7 +11,7 @@ writes structured revision notes with OpenAI and sends them to LetsMeet, where t
 
 [![Download for Mac](https://img.shields.io/badge/Download-macOS%20DMG-2F4135?style=for-the-badge&logo=apple&logoColor=white)](../../releases)
 &nbsp;
-![Version 2.1](https://img.shields.io/badge/version-2.1-9FB096?style=for-the-badge)
+![Version 2.2](https://img.shields.io/badge/version-2.2-9FB096?style=for-the-badge)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%20Sonoma%2B-5F6B64?style=for-the-badge)
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native-5F6B64?style=for-the-badge)
 
@@ -84,6 +84,7 @@ When Zoom finishes converting, a notification offers **Review**. The Confirm scr
 
 ### 🎙️ Private transcription
 - **WhisperKit** on Apple Silicon (Core ML) — no audio is uploaded
+- **Transcribes in advance:** new recordings are transcribed as soon as they appear, so confirming goes straight to the notes
 - Download, switch and delete models in-app, with storage shown
 - Timestamps and recording boundaries kept
 - Single, **combined** or **separate** processing for multi-part lessons

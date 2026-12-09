@@ -165,6 +165,12 @@ struct DashboardView: View {
             parts.append(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
         }
         parts.append("\(d.recordings.count) recording\(d.recordings.count == 1 ? "" : "s")")
+        switch model.earlySummary(for: d) {
+        case .ready: parts.append("transcribed ✓")
+        case .transcribing(let p): parts.append("transcribing \(Int((p * 100).rounded()))%")
+        case .queued: parts.append("waiting to transcribe")
+        default: break
+        }
         return parts.joined(separator: " · ")
     }
 
