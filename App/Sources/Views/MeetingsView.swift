@@ -153,14 +153,14 @@ struct MeetingDetailView: View {
 
     var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Pill(text: type.label, tone: MeetingStyle.tone(type), icon: type.systemImage)
-                Text(CoreFormat.longUKDate(lesson.lessonDate)).font(.system(size: 12)).foregroundStyle(Theme.ink3)
+            FlowPills(spacing: 8) {
+                Pill(text: type.label, tone: MeetingStyle.tone(type), icon: type.systemImage).fixedSize()
+                Text(CoreFormat.longUKDate(lesson.lessonDate)).font(.system(size: 12)).foregroundStyle(Theme.ink3).fixedSize().padding(.top, 3)
                 if let n = notes {
-                    Text("· \(n.sourceLabel) \(n.createdAt.formatted(date: .abbreviated, time: .shortened))").font(.system(size: 12)).foregroundStyle(Theme.ink3)
+                    Text("\(n.sourceLabel) · \(n.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.system(size: 12)).foregroundStyle(Theme.ink3).fixedSize().padding(.top, 3)
                 }
-                Spacer()
-                Label("Not uploaded", systemImage: "lock").font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                Label("Not uploaded", systemImage: "lock").font(.system(size: 11)).foregroundStyle(Theme.ink3).fixedSize().padding(.top, 3)
             }
             Text(notes?.title ?? lesson.displayTitle).font(Theme.serif(32)).foregroundStyle(Theme.ink).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

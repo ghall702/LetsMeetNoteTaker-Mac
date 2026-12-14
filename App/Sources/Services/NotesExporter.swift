@@ -14,6 +14,9 @@ enum NotesExporter {
 
     enum Target { case pdf, word }
 
+    /// Marks headings so a page never ends with one.
+    static let keepWithNext = NSAttributedString.Key("LessonNotesKeepWithNext")
+
     // MARK: Palette (fixed: documents are always light)
 
     static let forest = NSColor(hex: 0x2F4135)
@@ -97,8 +100,9 @@ enum NotesExporter {
             case .heading(let level, let t):
                 let size: CGFloat = level <= 2 ? (target == .pdf ? 17 : 16) : 13
                 let font = level <= 2 ? serif(size, for: target) : body(11.5, for: target, bold: true)
-                add(inline(t, font: font, color: level <= 2 ? forest : ink, target: target),
-                    paragraph(spacingBefore: i == 0 ? 0 : (level <= 2 ? 14 : 8), after: level <= 2 ? 5 : 3, lineHeight: 1.15))
+                let heading = NSMutableAttributedString(attributedString: inline(t, font: font, color: level <= 2 ? forest : ink, target: target))
+                heading.addAttribute(keepWithNext, value: true, range: NSRange(location: 0, length: heading.length))
+                add(heading, paragraph(spacingBefore: i == 0 ? 0 : (level <= 2 ? 14 : 8), after: level <= 2 ? 5 : 3, lineHeight: 1.15))
             case .paragraph(let t):
                 add(inline(t, font: bodyFont, color: ink, target: target), paragraph(after: 7))
             case .list(let items):
@@ -119,7 +123,26 @@ enum NotesExporter {
                 add(NSAttributedString(string: t, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 9.5, weight: .regular), .foregroundColor: ink]),
                     paragraph(after: 8, indent: 12))
             case .table(let header, let rows):
-                s.append(table(header: header, rows: rows, font: bodyFont, target: target))
+                if target == .word {
+                    // Word drops Cocoa text tables, so rows are laid out with tab stops instead.
+                    let cols = max(header.count, rows.map(\.count).max() ?? 0)
+                    let width: CGFloat = 450
+                    let p = NSMutableParagraphStyle()
+                    p.tabStops = (1..<max(cols, 1)).map { NSTextTab(textAlignment: .left, location: width / CGFloat(max(cols, 1)) * CGFloat($0)) }
+                    p.paragraphSpacing = 3
+                    for (r, row) in ([header] + rows).enumerated() {
+                        let line = NSMutableAttributedString()
+                        for (c, cell) in row.enumerated() {
+                            if c > 0 { line.append(NSAttributedString(string: "\t", attributes: [.font: bodyFont])) }
+                            line.append(inline(cell, font: r == 0 ? body(11, for: target, bold: true) : bodyFont, color: r == 0 ? forest : ink, target: target))
+                        }
+                        let style = (p.mutableCopy() as! NSMutableParagraphStyle)
+                        if r == rows.count { style.paragraphSpacing = 10 }
+                        add(line, style)
+                    }
+                } else {
+                    s.append(table(header: header, rows: rows, font: bodyFont, target: target))
+                }
             case .rule:
                 add(NSAttributedString(string: "                                        ", attributes: [.font: bodyFont, .strikethroughStyle: NSUnderlineStyle.single.rawValue, .strikethroughColor: line]),
                     paragraph(spacingBefore: 4, after: 8))
@@ -191,7 +214,19 @@ enum NotesExporter {
             c.lineFragmentPadding = 0
             layout.addTextContainer(c)
             containers.append(c)
-            let range = layout.glyphRange(for: c)
+            var range = layout.glyphRange(for: c)
+            if NSMaxRange(range) >= layout.numberOfGlyphs { break }
+            // A heading at the foot of a page moves to the next page with its text.
+            for _ in 0..<3 {
+                let chars = layout.characterRange(forGlyphRange: range, actualGlyphRange: nil)
+                guard chars.length > 0 else { break }
+                let last = (storage.string as NSString).paragraphRange(for: NSRange(location: NSMaxRange(chars) - 1, length: 0))
+                guard last.location > chars.location, storage.attribute(keepWithNext, at: last.location, effectiveRange: nil) != nil else { break }
+                // A form feed is a container break: the heading starts the next page.
+                let attrs = storage.attributes(at: last.location, effectiveRange: nil)
+                storage.insert(NSAttributedString(string: "\u{000C}", attributes: attrs), at: last.location)
+                range = layout.glyphRange(for: c)
+            }
             if NSMaxRange(range) >= layout.numberOfGlyphs { break }
         }
 
