@@ -30,7 +30,7 @@ struct HistoryView: View {
     var filtered: [Lesson] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return model.lessons.filter { l in
-            guard filter.matches(l) else { return false }
+            guard !l.isMeeting, filter.matches(l) else { return false }
             guard !q.isEmpty else { return true }
             let hay = [l.pupilName, l.roomName, l.lessonDate, CoreFormat.longUKDate(l.lessonDate), l.meetingTopic, l.title]
                 + l.recordings.map(\.filename) + l.jobs.compactMap { $0.notes?.overview }

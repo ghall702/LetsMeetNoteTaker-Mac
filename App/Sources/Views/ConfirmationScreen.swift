@@ -89,6 +89,9 @@ struct ConfirmationScreen: View {
     @State private var partFiles: [String: [PendingAttachment]] = [:]
     @State private var filePart: String?
     @State private var askWhereFilesGo = false
+    /// "Not a lesson": notes are written with a chosen prompt and kept on this Mac.
+    @State private var isMeeting = false
+    @State private var meetingDetails = MeetingDetails(type: .other, title: "")
     @State private var showDatePicker = false
     @State private var showTimePicker = false
     @Environment(\.colorScheme) private var colorScheme
@@ -101,7 +104,10 @@ struct ConfirmationScreen: View {
                     hero.padding(.top, 10).appearIn(1)
                     HStack(alignment: .top, spacing: 40) {
                         recordingsSection.frame(maxWidth: .infinity, alignment: .topLeading).appearIn(2)
-                        filesSection.frame(maxWidth: .infinity, alignment: .topLeading).appearIn(3)
+                        Group {
+                            if isMeeting { meetingSection } else { filesSection }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading).appearIn(3)
                     }
                     .padding(.top, 28)
                 }
@@ -167,13 +173,20 @@ struct ConfirmationScreen: View {
                 .mask(LinearGradient(colors: [.clear, .black, .black], startPoint: .leading, endPoint: .trailing))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
             VStack(alignment: .leading, spacing: 8) {
-                Text(request.fromDetection ? "New lesson · Zoom has finished converting" : "New lesson")
+                Text(isMeeting ? "Not a lesson · notes stay on this Mac" : (request.fromDetection ? "New lesson · Zoom has finished converting" : "New lesson"))
                     .font(.system(size: 10.5, weight: .semibold)).tracking(1.6).textCase(.uppercase)
                     .foregroundStyle(Theme.sandInk)
-                Text(pupilName.map { "Confirm \($0)'s lesson" } ?? "Confirm lesson")
-                    .font(Theme.serif(34)).foregroundStyle(Theme.ink)
+                if isMeeting {
+                    TextField("Title, for example “Parents' evening — Daniel”", text: $meetingDetails.title)
+                        .textFieldStyle(.plain)
+                        .font(Theme.serif(30)).foregroundStyle(Theme.ink)
+                        .frame(maxWidth: 520)
+                } else {
+                    Text(pupilName.map { "Confirm \($0)'s lesson" } ?? "Confirm lesson")
+                        .font(Theme.serif(34)).foregroundStyle(Theme.ink)
+                }
                 HStack(spacing: 8) {
-                    pupilChip
+                    if isMeeting { lessonInsteadChip } else { pupilChip }
                     dateChip
                     timeChip
                 }
@@ -184,7 +197,7 @@ struct ConfirmationScreen: View {
                 if session.inferredDate.needsReview {
                     Toggle("I've checked the date", isOn: $dateChecked).toggleStyle(.checkbox).font(.system(size: 12.5))
                 }
-                if options.isEmpty {
+                if options.isEmpty && !isMeeting {
                     Label("No rooms loaded. Add your website key in Settings and refresh rooms.", systemImage: "exclamationmark.triangle")
                         .font(.system(size: 12)).foregroundStyle(Theme.clayInk)
                 }
@@ -217,16 +230,58 @@ struct ConfirmationScreen: View {
                 }
                 Divider()
                 Toggle("Remember for “\(session.zoomInfo?.topic ?? session.topic)”", isOn: $remember)
+                Divider()
+                Section("Not a lesson") {
+                    Button("Other — meeting or other notes (kept on this Mac)…") { switchToMeeting() }
+                }
             } label: {
                 Text(pupilName ?? "Choose a pupil")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .disabled(options.isEmpty)
         }
         .font(.system(size: 13, weight: .semibold))
         .padding(.leading, pupilName == nil ? 12 : 6).padding(.trailing, 10).padding(.vertical, 6)
         .background(chipBackground(.clay))
+    }
+
+    /// Back to a LetsMeet lesson.
+    var lessonInsteadChip: some View {
+        Button { withAnimation(Theme.spring) { isMeeting = false } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "text.bubble").font(.system(size: 11))
+                Text("Other notes")
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.ink3)
+            }
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(chipBackground(.clay))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("This is a lesson after all — choose the pupil")
+    }
+
+    func switchToMeeting() {
+        withAnimation(Theme.spring) {
+            if meetingDetails.title.isEmpty { meetingDetails.title = session.zoomInfo?.topic ?? session.topic }
+            isMeeting = true
+        }
+    }
+
+    /// Right-hand column for notes kept on this Mac.
+    var meetingSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                sectionHeader("Notes", icon: "text.bubble", tone: .clay)
+                Spacer()
+                Label("Not uploaded", systemImage: "lock").font(.system(size: 11)).foregroundStyle(Theme.ink3)
+            }
+            Text("Transcribed on this Mac and written by OpenAI with the prompt below. The notes and recording stay here — you can edit, regenerate and export them from Meetings.")
+                .font(.system(size: 12)).foregroundStyle(Theme.ink3).fixedSize(horizontal: false, vertical: true)
+            MeetingPromptEditor(details: $meetingDetails, compact: true)
+        }
+        .transition(.opacity.combined(with: .move(edge: .trailing)))
     }
 
     var dateChip: some View {
@@ -582,7 +637,7 @@ struct ConfirmationScreen: View {
     }
 
     var confirmHint: String? {
-        if studentId.isEmpty { return "Choose the pupil first" }
+        if studentId.isEmpty && !isMeeting { return "Choose the pupil first, or Other for notes that aren't a lesson" }
         if selection.isEmpty { return "Include at least one recording" }
         if effectiveMode == nil { return "Choose Combine or Separate for the recordings" }
         if effectiveMode == .combined && selectedRows.allSatisfy({ notesExcluded.contains($0.id) }) {
@@ -622,7 +677,11 @@ struct ConfirmationScreen: View {
         if let d = CoreFormat.parseLessonDate(inferred.lessonDate, timeZone: tz) { lessonDate = d }
         if let s = inferred.startedAt { hasStartTime = true; startTime = s; lessonDate = s }
         suggestions = MappingMatcher.rank(MatchContext(session: session), mappings: model.mappings, rooms: model.rooms)
-        if DemoData.mode == "mp4" {
+        if DemoData.mode == "meeting" {
+            isMeeting = true
+            meetingDetails = MeetingDetails(type: .parentsMeeting, title: "Parents' evening — Daniel", instructions: "The parent is Mrs Smith. Keep it to one page.")
+        }
+                if DemoData.mode == "mp4" {
             if let first = rows.first { notesExcluded = [first.id] }
             rows.append(RecordingRow(rec: ScannedRecording(path: NSTemporaryDirectory() + "Phone recording.mp4", fileSize: 88_000_000, durationSeconds: 401),
                                      addedByUser: true))
@@ -807,7 +866,9 @@ struct ConfirmationScreen: View {
 
     func confirm() async {
         error = nil
-        guard let option = selectedOption, let mode = effectiveMode else { return }
+        guard let mode = effectiveMode else { return }
+        let option = isMeeting ? nil : selectedOption
+        guard isMeeting || option != nil else { return }
         working = true
         defer { working = false }
         // Wait for hashes of the selected recordings (duplicate detection).
@@ -844,19 +905,25 @@ struct ConfirmationScreen: View {
                                 sha256: r.sha256, fileSize: r.rec.fileSize, order: i)
         }
         let source: DateSource = (session.inferredDate.needsReview || !hasStartTime && session.inferredDate.startedAt != nil) ? .manual : session.inferredDate.source
-        let name = model.store.mapping(id: option.mappingId)?.displayName ?? option.roomName
-        var confirmation = LessonConfirmation(roomId: option.roomId, roomName: option.roomName, studentId: option.mappingId,
+        var details = meetingDetails
+        details.title = details.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name: String = isMeeting ? (details.title.isEmpty ? details.type.label : details.title)
+                                     : (model.store.mapping(id: option?.mappingId)?.displayName ?? option?.roomName ?? "")
+        var confirmation = LessonConfirmation(roomId: option?.roomId ?? "", roomName: option?.roomName ?? "", studentId: option?.mappingId,
                                               pupilName: name,
                                               lessonDate: dateString, startedAt: started, dateSource: source, mode: mode,
                                               meetingTopic: session.topic, sourceFolder: session.folderPath, recordings: refs)
+        if isMeeting { confirmation.meeting = details }
         if mode == .combined {
             confirmation.notesExcludedRecordingIds = Set(zip(current, refs).filter { notesExcluded.contains($0.0.id) }.map { $0.1.id })
         }
         do {
-            let lesson = try model.confirm(confirmation, remember: remember ? MatchContext(session: session) : nil,
-                                           createMappingName: option.mappingId == nil ? option.roomName : nil)
+            let lesson = try model.confirm(confirmation, remember: remember && !isMeeting ? MatchContext(session: session) : nil,
+                                           createMappingName: !isMeeting && option?.mappingId == nil ? option?.roomName : nil)
             var failures: [String] = []
-            if mode == .separate {
+            if isMeeting {
+                // Notes kept on this Mac don't take lesson files.
+            } else if mode == .separate {
                 // Each part gets its own files (jobs are in the same order as the recordings).
                 for (i, job) in lesson.jobs.enumerated() where i < current.count {
                     let partList = partFiles[current[i].id] ?? []
@@ -872,11 +939,17 @@ struct ConfirmationScreen: View {
                     model.reviewRequest = nil
                     model.sidebar = .dashboard
                 }
-                model.toast = Toast(title: "\(name)'s lesson is on its way",
-                                    detail: model.settings.autoProcessAfterConfirm
-                                        ? "Transcribing on this Mac, then notes, then LetsMeet. Nothing else to do."
-                                        : "It's ready to start on the Dashboard whenever you are.",
-                                    lessonId: lesson.id)
+                if isMeeting {
+                    model.toast = Toast(title: "Notes for “\(name)” are on their way",
+                                        detail: "Transcribing on this Mac, then the notes. They'll be in Meetings — nothing is uploaded.",
+                                        lessonId: lesson.id)
+                } else {
+                    model.toast = Toast(title: "\(name)'s lesson is on its way",
+                                        detail: model.settings.autoProcessAfterConfirm
+                                            ? "Transcribing on this Mac, then notes, then LetsMeet. Nothing else to do."
+                                            : "It's ready to start on the Dashboard whenever you are.",
+                                        lessonId: lesson.id)
+                }
             }
         } catch {
             self.error = error.localizedDescription

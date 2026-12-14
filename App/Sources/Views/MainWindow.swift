@@ -22,6 +22,7 @@ struct MainWindow: View {
                         switch model.sidebar ?? .dashboard {
                         case .dashboard: DashboardView()
                         case .history: HistoryView()
+                        case .meetings: MeetingsView()
                         case .students: StudentsView()
                         case .videos: VideosView()
                         case .usage: UsageView()

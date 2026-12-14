@@ -32,6 +32,11 @@ struct RegenerateSheet: View {
     @State private var task: Task<Void, Never>?
     /// Combined lessons: recordings left out of what OpenAI reads.
     @State private var notesExcluded = Set<UUID>()
+    /// "What would you like to change?"
+    @State private var changeRequest = ""
+    /// The note as it is on LetsMeet now (nil: not uploaded, or the website can't send it yet).
+    @State private var liveContent: RemoteNoteContent?
+    @State private var checkingLive = false
 
     var lesson: Lesson? { model.lesson(lessonId) }
     var job: Job? { lesson?.jobs.first { $0.id == jobId } }
@@ -57,6 +62,12 @@ struct RegenerateSheet: View {
         }
         .frame(width: 1000, height: 760)
         .onAppear(perform: setUp)
+        .task {
+            guard let job, job.stage == .submitted, initialDraftId == nil else { return }
+            checkingLive = true
+            liveContent = await model.fetchLiveContent(job)
+            checkingLive = false
+        }
         .onDisappear { task?.cancel() }
     }
 
@@ -78,6 +89,22 @@ struct RegenerateSheet: View {
     var optionsView: some View {
         VStack(spacing: 0) {
             Form {
+                Section {
+                    ChangeRequestBox(text: $changeRequest)
+                    if checkingLive {
+                        HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Getting the latest notes from LetsMeet…") }
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if let live = liveContent {
+                        Label("Changes start from the notes as they are on LetsMeet now" + (live.updatedBy.map { " (last edited by \($0))" } ?? "") + ".",
+                              systemImage: "checkmark.icloud").font(.caption).foregroundStyle(.secondary)
+                    } else if job?.stage == .submitted {
+                        Label("Changes start from the notes saved on this Mac. If you edited them on LetsMeet, you'll be asked before anything is overwritten.",
+                              systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+                    }
+                } footer: {
+                    Text("Leave this empty to write a completely new version instead. Either way you review it before it replaces anything.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Prompt") {
                     Picker("Prompt", selection: $useTemporaryPrompt) {
                         Text(currentPrompt.source == .custom ? "Student's custom prompt (current)" : "Global default prompt (current)").tag(false)
@@ -153,7 +180,7 @@ struct RegenerateSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Generate New Version") { generate() }
+                Button(changeRequest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Generate New Version" : "Make Changes") { generate() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
                     .disabled(modelId.trimmingCharacters(in: .whitespaces).isEmpty || allRecordingsExcluded || (useTemporaryPrompt && temporaryPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || !(job?.hasTranscript ?? false))
@@ -169,7 +196,7 @@ struct RegenerateSheet: View {
         phase = .generating
         let excluded: Set<UUID>? = lesson?.mode == .combined ? notesExcluded : nil
         let options = RegenerationOptions(prompt: useTemporaryPrompt ? .temporary(temporaryPrompt) : .current, additionalInstructions: extra,
-                                          notesExcludedRecordingIds: excluded)
+                                          notesExcludedRecordingIds: excluded, changeRequest: changeRequest, liveContent: liveContent)
         task = Task {
             do {
                 let v = try await model.regenerate(job, options: options, model: modelId, effort: effort) { p, m in

@@ -9,7 +9,15 @@
 3. First launch only: macOS blocks apps that are not notarised. Open **System Settings → Privacy & Security** and click **Open Anyway**.
 4. If macOS asks whether the app may use its saved keychain items, click **Always Allow**.
 
-### What's in 2.2 — transcribed before you ask
+### What's in 2.3 — meeting notes, and "what would you like to change?"
+- **Notes for anything, not just lessons.** On the Confirm screen, open the pupil menu and choose **Other**. Pick what it is — lesson notes, parents' meeting, consultation, professional meeting or other — and the matching prompt fills in. You can edit it and add your own instructions (type or speak them).
+- These recordings are transcribed and written up the same way, but **nothing is uploaded**: the notes and recording stay on this Mac, in the new **Meetings** page.
+- **Edit the notes in the app** (Markdown with a live preview), and **export** them as a designed **PDF** or a **Word** document.
+- **Regenerate → "What would you like to change?"** — type or **speak** (transcribed on this Mac with Whisper) what you want changed, and the notes are revised rather than rewritten. Works for meetings (the old version is kept and can be restored) and for lessons (you review the new version, then it replaces the notes on LetsMeet as before).
+- For lessons on LetsMeet, Regenerate starts from the notes as they are on the website now, once LetsMeet supports it (docs/LOVABLE-NOTE-CONTENT.md); until then it uses the copy on this Mac, and the existing check stops it overwriting edits made on the website.
+- The first time you use **Speak**, macOS asks for microphone access.
+
+### Also in 2.2 — transcribed before you ask
 - **New recordings are transcribed straight away.** As soon as a finished Zoom recording is found, Lesson Notes starts transcribing it in the background — before you say whose lesson it is. When you confirm it later (an hour or a day later), the transcript is already there, so it goes straight to writing the notes.
 - The Dashboard and Confirm screen show progress ("transcribing 40%", "transcribed ✓").
 - Lessons you've confirmed always go first; transcribing in advance only uses the Mac when nothing confirmed is waiting, one recording at a time, and pauses with Pause Processing.

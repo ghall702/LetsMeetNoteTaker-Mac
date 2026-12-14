@@ -4,12 +4,13 @@ import AppKit
 import LessonNotesCore
 
 enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
-    case dashboard, history, students, videos, usage, settings
+    case dashboard, history, meetings, students, videos, usage, settings
     var id: String { rawValue }
     var title: String {
         switch self {
         case .dashboard: return "Dashboard"
         case .history: return "History"
+        case .meetings: return "Meetings"
         case .students: return "Students"
         case .videos: return "Videos"
         case .usage: return "API Usage"
@@ -20,6 +21,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .dashboard: return "house"
         case .history: return "clock.arrow.circlepath"
+        case .meetings: return "text.bubble"
         case .students: return "person.2"
         case .videos: return "play.rectangle"
         case .usage: return "chart.bar"
@@ -117,6 +119,10 @@ final class AppModel: ObservableObject {
     @Published var toast: Toast?
     /// Recordings transcribed ahead of confirmation, by file path.
     @Published var earlyStatus: [String: EarlyTranscriptStatus] = [:]
+    /// Meetings page selection.
+    @Published var selectedMeetingId: UUID?
+    /// Whisper, for dictating "what would you like to change?".
+    var dictationTranscriber: Transcribing?
     private var earlyRequested: Set<String> = []
     /// Screenshot mode only: open the draft review sheet automatically.
     @Published var demoReviewDraft = false
@@ -218,6 +224,8 @@ final class AppModel: ObservableObject {
             })
         var engineDeps = deps
         engineDeps.materialLoader = AppMaterials.loader
+        engineDeps.makeMeetingProducer = { @Sendable in try AppModel.makeMeetingProducer(store: store, usage: usage) }
+        dictationTranscriber = transcriber
         engine = JobEngine(store: store, deps: engineDeps, tempRoot: AppInfo.tempAudioDirectory)
         // Lesson videos: a separate queue, using the same LetsMeet key and signed upload URLs.
         videoFolder.configure(settings: store.settings.video)
@@ -306,6 +314,8 @@ final class AppModel: ObservableObject {
         case "students": sidebar = .students; demoSelectFirstStudent = true
         case "settings": sidebar = .settings; settingsTab = 1
         case "usage": sidebar = .usage
+        case "meetings": sidebar = .meetings; selectedMeetingId = lessons.first { $0.isMeeting }?.id
+        case "meeting": break
         case "videos", "videosbw": sidebar = .videos
             backfillReport = VideoBackfill.scan(store: store) { $0.fileSize > 0 ? $0.fileSize : nil }
             DemoData.seedVideoDashboard(self)
@@ -319,6 +329,7 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             self.showMainWindow()
             if demo == "review" || demo == "files" || demo == "mp4", let d = self.detections.first { self.openDetection(folderPath: d.folderPath) }
+            if demo == "meeting", let d = self.detections.first { self.openDetection(folderPath: d.folderPath) }
         }
         // Screenshot helper: size the main window and publish its frame so CI can crop to it.
         Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
@@ -425,6 +436,11 @@ final class AppModel: ObservableObject {
             }
         case .early(let path, let status):
             earlyStatus[path] = status
+        case .saved(let id):
+            progress[id] = nil
+            if let l = store.lesson(containingJob: id) {
+                NotificationService.shared.notify(title: "Notes ready", body: "\(l.displayTitle) — saved on this Mac.", lessonId: l.id)
+            }
         case .idle:
             break
         }
@@ -887,6 +903,12 @@ final class AppModel: ObservableObject {
 
     func openLesson(_ id: UUID) {
         reviewRequest = nil
+        if store.lesson(id: id)?.isMeeting == true {
+            sidebar = .meetings
+            selectedMeetingId = id
+            showMainWindow()
+            return
+        }
         sidebar = .history
         selectedLessonId = id
         showMainWindow()

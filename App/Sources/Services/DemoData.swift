@@ -135,6 +135,44 @@ enum DemoData {
             l.jobs[0].stage = .transcribing; l.jobs[1].stage = .queued
             store.addLesson(l)
         }
+        // A meeting kept on this Mac (Meetings page).
+        do {
+            let start = now.addingTimeInterval(-86_400)
+            var c = LessonConfirmation(roomId: "", roomName: "", studentId: nil, pupilName: "Parents' meeting — Daniel",
+                                       lessonDate: CoreFormat.lessonDateString(start, timeZone: s.timeZone), startedAt: start,
+                                       dateSource: .zoomFolder, mode: .single, meetingTopic: "George Hall's Zoom Meeting",
+                                       sourceFolder: "/Users/Shared/Zoom/demo-meeting", recordings: recs(1, start))
+            c.meeting = MeetingDetails(type: .parentsMeeting, title: "Parents' meeting — Daniel")
+            if var m = try? LessonFactory.make(c, settings: s, held: false, now: start) {
+                m.jobs[0].stage = .saved
+                m.jobs[0].hasTranscript = true
+                m.jobs[0].meetingVersions = [MeetingNotes(title: "Parents' meeting — Daniel's progress before the mocks", markdown: """
+                ## Summary
+                Mrs Smith and I discussed how **Daniel** is getting on with Language Paper 1 ahead of the December mocks. Progress is good; timing on Question 4 is the main concern.
+
+                ## Progress discussed
+                - Question 2 language analysis is now *consistently* strong — he names techniques and explains their effects.
+                - Question 4 evaluations are well argued but take **25+ minutes**.
+                - Reading at home has picked up (two novels this term).
+
+                ## Concerns raised
+                1. Running out of time in the mock.
+                2. Confidence with unseen 19th-century extracts.
+
+                ## Agreed actions
+                - [ ] Set two timed Question 4 practices before 1 December
+                - [ ] Daniel to read one 19th-century extract a week
+                - [x] Mrs Smith to send the mock timetable
+
+                ## Follow-up
+                Next catch-up after the mocks, in the week of 8 December.
+                """, createdAt: start.addingTimeInterval(3600), source: .generated, model: "gpt-5-mini")]
+                store.addLesson(m)
+                try? store.saveTranscript(StoredTranscript(jobId: m.jobs[0].id, savedAt: start, model: "whisperkit/openai_whisper-large-v3-v20240930_turbo", language: "en",
+                                                           parts: [TranscriptPart(recordingId: m.recordings[0].id, filename: "zoom_0.mp4", recordedAt: start, durationSec: 1700,
+                                                                                  segments: [TranscriptSegment(start: 0, end: 6, text: "Thanks for making time to talk about Daniel's progress.")])]))
+            }
+        }
         // Sample usage records (screenshots only).
         let ledger = UsageLedger(directory: store.directory)
         for (i, l) in store.allLessons.enumerated() {
