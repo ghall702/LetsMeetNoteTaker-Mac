@@ -26,9 +26,16 @@ public enum MeetingNotesActions {
         return (l, j)
     }
 
-    static func context(_ lesson: Lesson, _ job: Job, _ details: MeetingDetails) -> MeetingRequestContext {
+    static func context(_ lesson: Lesson, _ job: Job, _ details: MeetingDetails, store: LibraryStore,
+                        loader: MaterialLoader) -> MeetingRequestContext {
         MeetingRequestContext(type: details.type, title: details.title, date: lesson.lessonDate,
-                              recordingSummary: NotesInput.recordingSummary(lesson: lesson, job: job))
+                              recordingSummary: NotesInput.recordingSummary(lesson: lesson, job: job),
+                              materials: materials(store, job, loader))
+    }
+
+    /// Files added for context (never uploaded).
+    public static func materials(_ store: LibraryStore, _ job: Job, _ loader: MaterialLoader) -> [ContextMaterial] {
+        (job.attachments ?? []).filter(\.includeInContext).map { loader.load($0, at: store.attachmentURL(jobId: job.id, $0)) }
     }
 
     @discardableResult
@@ -43,7 +50,8 @@ public enum MeetingNotesActions {
 
     /// "What would you like to change?" — revises the current notes, using the transcript for facts.
     @discardableResult
-    public static func revise(store: LibraryStore, jobId: UUID, changeRequest: String, producer: MeetingNotesProducing, now: Date = Date(),
+    public static func revise(store: LibraryStore, jobId: UUID, changeRequest: String, producer: MeetingNotesProducing,
+                              materialLoader: MaterialLoader = MaterialLoader(), now: Date = Date(),
                               progress: @escaping @Sendable (Double, String) -> Void = { _, _ in }) async throws -> MeetingNotes {
         let (lesson, job) = try find(store, jobId)
         let change = changeRequest.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -54,7 +62,7 @@ public enum MeetingNotesActions {
         let produced = try await UsageContext.$current.withValue(UsageContext(lessonId: lesson.id, jobId: jobId, purpose: .regenerate)) {
             try await producer.reviseMeetingNotes(current: current, changeRequest: change,
                                                   transcript: NotesInput.transcriptText(transcript, lesson: lesson, job: job),
-                                                  context: context(lesson, job, details), instructions: details.effectiveInstructions, progress: progress)
+                                                  context: context(lesson, job, details, store: store, loader: materialLoader), instructions: details.effectiveInstructions, progress: progress)
         }
         return append(store, jobId, MeetingNotes(title: produced.title, markdown: produced.markdown, createdAt: now, source: .revised,
                                                  model: produced.model, changeRequest: change), now: now)
@@ -64,7 +72,7 @@ public enum MeetingNotesActions {
     /// (saved for the meeting).
     @discardableResult
     public static func rewrite(store: LibraryStore, jobId: UUID, details newDetails: MeetingDetails? = nil, producer: MeetingNotesProducing,
-                               now: Date = Date(), progress: @escaping @Sendable (Double, String) -> Void = { _, _ in }) async throws -> MeetingNotes {
+                               materialLoader: MaterialLoader = MaterialLoader(), now: Date = Date(), progress: @escaping @Sendable (Double, String) -> Void = { _, _ in }) async throws -> MeetingNotes {
         var (lesson, job) = try find(store, jobId)
         _ = job
         guard job.hasTranscript, let transcript = store.transcript(jobId: jobId) else { throw MeetingNotesError.transcriptMissing }
@@ -75,7 +83,7 @@ public enum MeetingNotesActions {
         let details = lesson.meeting ?? MeetingDetails(type: .other, title: lesson.meetingTopic)
         let produced = try await UsageContext.$current.withValue(UsageContext(lessonId: lesson.id, jobId: jobId, purpose: .regenerate)) {
             try await producer.produceMeetingNotes(transcript: NotesInput.transcriptText(transcript, lesson: lesson, job: job),
-                                                   context: context(lesson, job, details), instructions: details.effectiveInstructions, progress: progress)
+                                                   context: context(lesson, job, details, store: store, loader: materialLoader), instructions: details.effectiveInstructions, progress: progress)
         }
         job = store.job(id: jobId) ?? job
         _ = job

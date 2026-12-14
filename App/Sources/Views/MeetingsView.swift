@@ -123,6 +123,7 @@ struct MeetingDetailView: View {
                 if notes != nil {
                     if editing { editor.appearIn(1) } else { notesCard.appearIn(1) }
                 }
+                if let job, !editing { filesCard(job).appearIn(2) }
                 if lesson.jobs.count > 1 { otherParts }
             }
             .padding(.horizontal, 30).padding(.vertical, 24)
@@ -256,6 +257,36 @@ struct MeetingDetailView: View {
             }
             Text("## Heading · - bullet · - [ ] action · **bold** · *italic*").font(.system(size: 11)).foregroundStyle(Theme.ink3)
         }
+    }
+
+    /// Files OpenAI reads for these notes (never uploaded).
+    func filesCard(_ job: Job) -> some View {
+        let files = job.attachments ?? []
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                CardHeader(title: "Files for context", systemImage: "paperclip", tone: .lavender)
+                Button { model.addMeetingFiles(AttachmentPicker.choose(), to: job) } label: { Label("Add files…", systemImage: "plus") }
+                    .buttonStyle(.softCompact)
+            }
+            if files.isEmpty {
+                Text("Add an agenda, a report or other papers. OpenAI reads them when the notes are written or regenerated; they stay on this Mac.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.ink3)
+            }
+            ForEach(files) { a in
+                HStack(spacing: 10) {
+                    Image(systemName: a.role.systemImage).foregroundStyle(Theme.lavInk).frame(width: 18)
+                    Text(a.filename).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button { model.removeMeetingFile(a, from: job) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)) }
+                        .buttonStyle(.plain).foregroundStyle(Theme.ink3).help("Remove")
+                }
+            }
+            if !files.isEmpty, let n = notes, files.contains(where: { $0.addedAt > n.createdAt }) {
+                Label("Files changed since these notes were written — use Regenerate to include them.", systemImage: "info.circle")
+                    .font(.system(size: 11.5)).foregroundStyle(Theme.sandInk)
+            }
+        }
+        .cardSurface(padding: 16)
     }
 
     var otherParts: some View {

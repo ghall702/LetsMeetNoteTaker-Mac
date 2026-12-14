@@ -91,7 +91,7 @@ struct ConfirmationScreen: View {
     @State private var askWhereFilesGo = false
     /// "Not a lesson": notes are written with a chosen prompt and kept on this Mac.
     @State private var isMeeting = false
-    @State private var meetingDetails = MeetingDetails(type: .other, title: "")
+    @State private var meetingDetails = MeetingDetails(type: .professional, title: "")
     @State private var showDatePicker = false
     @State private var showTimePicker = false
     @Environment(\.colorScheme) private var colorScheme
@@ -105,7 +105,9 @@ struct ConfirmationScreen: View {
                     HStack(alignment: .top, spacing: 40) {
                         recordingsSection.frame(maxWidth: .infinity, alignment: .topLeading).appearIn(2)
                         Group {
-                            if isMeeting { meetingSection } else { filesSection }
+                            if isMeeting {
+                                VStack(alignment: .leading, spacing: 24) { meetingSection; filesSection }
+                            } else { filesSection }
                         }
                         .frame(maxWidth: .infinity, alignment: .topLeading).appearIn(3)
                     }
@@ -485,7 +487,7 @@ struct ConfirmationScreen: View {
     var filesSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                sectionHeader("Lesson files", icon: "paperclip", tone: .lavender)
+                sectionHeader(isMeeting ? "Files for context" : "Lesson files", icon: "paperclip", tone: .lavender)
                 Spacer()
                 Text("Optional").font(.system(size: 12)).foregroundStyle(Theme.ink3)
             }
@@ -496,7 +498,7 @@ struct ConfirmationScreen: View {
             } else {
                 ForEach(shownFilesBinding) { $f in
                     VStack(spacing: 0) {
-                        FileRow(file: $f) { removeFile(f.id) }
+                        FileRow(file: $f, forMeeting: isMeeting) { removeFile(f.id) }
                         Divider().overlay(Theme.line2)
                     }
                     .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
@@ -572,9 +574,10 @@ struct ConfirmationScreen: View {
                 .frame(width: 48, height: 48)
                 .background(Circle().fill(Theme.lavender))
                 .scaleEffect(filesDropTargeted ? 1.08 : 1)
-            Text(filesDropTargeted ? "Release to add" : "Drop slides, pupil work or model answers here")
+            Text(filesDropTargeted ? "Release to add" : (isMeeting ? "Drop an agenda, a report or other papers here" : "Drop slides, pupil work or model answers here"))
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink).multilineTextAlignment(.center)
-            Text("The AI uses them for better notes; the pupil can download them once you approve.")
+            Text(isMeeting ? "OpenAI reads them to get names and details right. They stay on this Mac."
+                           : "The AI uses them for better notes; the pupil can download them once you approve.")
                 .font(.system(size: 11.5)).foregroundStyle(Theme.ink3).multilineTextAlignment(.center).frame(maxWidth: 300)
             Button { withAnimation(Theme.spring) { addFiles(AttachmentPicker.choose()) } } label: { Label("Choose files…", systemImage: "plus") }
                 .buttonStyle(.softCompact)
@@ -921,16 +924,20 @@ struct ConfirmationScreen: View {
             let lesson = try model.confirm(confirmation, remember: remember && !isMeeting ? MatchContext(session: session) : nil,
                                            createMappingName: !isMeeting && option?.mappingId == nil ? option?.roomName : nil)
             var failures: [String] = []
-            if isMeeting {
-                // Notes kept on this Mac don't take lesson files.
-            } else if mode == .separate {
+            // Meetings: files are read by OpenAI only and never uploaded.
+            let meeting = isMeeting
+            func prepared(_ list: [PendingAttachment]) -> [PendingAttachment] {
+                guard meeting else { return list }
+                return list.map { f -> PendingAttachment in var c = f; c.shareWithPupil = false; c.includeInContext = true; return c }
+            }
+            if mode == .separate {
                 // Each part gets its own files (jobs are in the same order as the recordings).
                 for (i, job) in lesson.jobs.enumerated() where i < current.count {
-                    let partList = partFiles[current[i].id] ?? []
+                    let partList = prepared(partFiles[current[i].id] ?? [])
                     if !partList.isEmpty { failures += await model.attach(partList, to: lesson, onlyJob: job.id) }
                 }
             } else if !files.isEmpty {
-                failures = await model.attach(files, to: lesson)
+                failures = await model.attach(prepared(files), to: lesson)
             }
             if !failures.isEmpty { model.banner = "Some lesson files could not be added: " + failures.joined(separator: " ") }
             if let onClose { onClose() }
@@ -1029,6 +1036,8 @@ struct ModeSwitch: View {
 /// One lesson file: what it is, and who gets it — no box, just a calm row.
 struct FileRow: View {
     @Binding var file: PendingAttachment
+    /// Meetings: files are for OpenAI only, so there's no "Pupil gets it".
+    var forMeeting = false
     var onRemove: () -> Void
 
     var ext: String { (file.filename as NSString).pathExtension.uppercased() }
@@ -1067,8 +1076,10 @@ struct FileRow: View {
                     .help("What this file is, so the AI uses it properly")
                 SmallSwitch(isOn: $file.includeInContext, title: "AI reads it")
                     .help("Off: OpenAI never sees this file")
-                SmallSwitch(isOn: $file.shareWithPupil, title: "Pupil gets it")
-                    .help("Off: the file stays on this Mac and is not uploaded to LetsMeet")
+                if !forMeeting {
+                    SmallSwitch(isOn: $file.shareWithPupil, title: "Pupil gets it")
+                        .help("Off: the file stays on this Mac and is not uploaded to LetsMeet")
+                }
             }
             .padding(.leading, 47)
             if let note = statusNote {
@@ -1082,6 +1093,7 @@ struct FileRow: View {
     }
 
     var statusNote: String? {
+        if forMeeting { return file.includeInContext ? nil : "Not used: OpenAI won't read this file." }
         switch (file.includeInContext, file.shareWithPupil) {
         case (true, true): return nil
         case (true, false): return "Used by OpenAI only — kept on this Mac, not uploaded for the pupil."

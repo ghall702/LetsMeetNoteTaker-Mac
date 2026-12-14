@@ -21,14 +21,33 @@ extension AppModel {
     /// "What would you like to change?" for notes kept on this Mac.
     func reviseMeeting(_ job: Job, changeRequest: String, progress: @escaping @Sendable (Double, String) -> Void) async throws {
         let producer = try Self.makeMeetingProducer(store: store, usage: usageMonitor)
-        try await MeetingNotesActions.revise(store: store, jobId: job.id, changeRequest: changeRequest, producer: producer, progress: progress)
+        try await MeetingNotesActions.revise(store: store, jobId: job.id, changeRequest: changeRequest, producer: producer,
+                                             materialLoader: AppMaterials.loader, progress: progress)
         reload()
     }
 
     /// Writes the notes again from the transcript with a (possibly new) type, prompt and instructions.
     func rewriteMeeting(_ job: Job, details: MeetingDetails, progress: @escaping @Sendable (Double, String) -> Void) async throws {
         let producer = try Self.makeMeetingProducer(store: store, usage: usageMonitor)
-        try await MeetingNotesActions.rewrite(store: store, jobId: job.id, details: details, producer: producer, progress: progress)
+        try await MeetingNotesActions.rewrite(store: store, jobId: job.id, details: details, producer: producer,
+                                              materialLoader: AppMaterials.loader, progress: progress)
+        reload()
+    }
+
+    /// Files for a meeting: read by OpenAI only, never uploaded. Used the next time the notes are regenerated.
+    func addMeetingFiles(_ urls: [URL], to job: Job) {
+        var problems: [String] = []
+        for u in urls {
+            let name = AttachmentRules.storedFilename(u.lastPathComponent, pdfPreviewPrefix: settings.pdfPreviewPrefix)
+            do { try store.addAttachment(from: u, toJob: job.id, role: AttachmentPicker.guessRole(name), shareWithPupil: false, includeInContext: true) }
+            catch { problems.append(error.localizedDescription) }
+        }
+        if !problems.isEmpty { banner = "Some files could not be added: " + problems.joined(separator: " ") }
+        reload()
+    }
+
+    func removeMeetingFile(_ a: LessonAttachment, from job: Job) {
+        do { try store.removeAttachment(jobId: job.id, id: a.id) } catch { banner = error.localizedDescription }
         reload()
     }
 

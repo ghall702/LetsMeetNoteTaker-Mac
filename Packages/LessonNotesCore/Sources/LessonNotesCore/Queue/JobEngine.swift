@@ -743,7 +743,8 @@ public actor JobEngine {
         update(job.id) { $0.statusMessage = "Writing notes" }
         let producer = try make()
         let context = MeetingRequestContext(type: details.type, title: details.title, date: lesson.lessonDate,
-                                            recordingSummary: NotesInput.recordingSummary(lesson: lesson, job: job))
+                                            recordingSummary: NotesInput.recordingSummary(lesson: lesson, job: job),
+                                            materials: MeetingNotesActions.materials(store, job, deps.materialLoader))
         let jobId = job.id
         let handler = eventHandler
         let produced = try await UsageContext.$current.withValue(UsageContext(lessonId: lesson.id, jobId: jobId, purpose: .lessonNotes)) {

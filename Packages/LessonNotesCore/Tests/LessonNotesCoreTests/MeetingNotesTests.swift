@@ -61,6 +61,20 @@ final class MeetingNotesTests: XCTestCase {
         XCTAssertEqual(h.meetingNotes.calls.value.count, 1)
     }
 
+    func testMeetingFilesAreUsedAsContextAndNeverUploaded() async throws {
+        let h = try Harness()
+        let l = try addMeeting(h)
+        let f = h.dir.appendingPathComponent("Agenda.txt")
+        try Data("1. Mock results\n2. Revision plan".utf8).write(to: f)
+        try h.store.addAttachment(from: f, toJob: l.jobs[0].id, shareWithPupil: false, includeInContext: true)
+        await h.engine().runUntilIdle()
+        let materials = h.meetingNotes.lastContext.value?.materials ?? []
+        XCTAssertEqual(materials.map(\.filename), ["Agenda.txt"])
+        XCTAssertTrue(h.meetingNotes.lastContext.value!.header().contains("Files provided for context"))
+        XCTAssertTrue(h.submitter.bodies.value.isEmpty)
+        XCTAssertTrue(h.submitter.files.value.isEmpty, "files are never uploaded for meetings")
+    }
+
     func testReviseEditRestoreAndRewrite() async throws {
         let h = try Harness()
         let l = try addMeeting(h)

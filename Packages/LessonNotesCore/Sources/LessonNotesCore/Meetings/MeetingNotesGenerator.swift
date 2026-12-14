@@ -60,11 +60,14 @@ public struct MeetingRequestContext: Sendable, Equatable {
     public var title: String
     public var date: String
     public var recordingSummary: String
-    public init(type: MeetingType, title: String, date: String, recordingSummary: String = "") {
+    /// Files George added as context (read by OpenAI only; never uploaded).
+    public var materials: [ContextMaterial]
+    public init(type: MeetingType, title: String, date: String, recordingSummary: String = "", materials: [ContextMaterial] = []) {
         self.type = type
         self.title = title
         self.date = date
         self.recordingSummary = recordingSummary
+        self.materials = materials
     }
 
     func header() -> String {
@@ -72,6 +75,11 @@ public struct MeetingRequestContext: Sendable, Equatable {
         if !title.trimmingCharacters(in: .whitespaces).isEmpty { s += "Working title: \(title)\n" }
         s += "Date: \(CoreFormat.longUKDate(date))\n"
         if !recordingSummary.isEmpty { s += "Recordings: \(recordingSummary)\n" }
+        if !materials.isEmpty {
+            s += "Files provided for context (included after the transcript):\n"
+            for m in materials { s += "- \(m.label)\n" }
+            s += "Use them to get names, figures and details right. Base the notes on what was said in the recording; do not summarise the files themselves unless they were discussed.\n"
+        }
         return s
     }
 }
@@ -111,9 +119,10 @@ public struct MeetingNotesGenerator: MeetingNotesProducing {
         self.maxOutputTokens = maxOutputTokens
     }
 
-    func complete(instructions: String, content: String, onProgress: (@Sendable (Int) -> Void)?) async throws -> (title: String, markdown: String) {
+    func complete(instructions: String, content: String, materials: [ContextMaterial] = [],
+                  onProgress: (@Sendable (Int) -> Void)?) async throws -> (title: String, markdown: String) {
         let r = try await performer.perform(ResponsesRequest(model: model, instructions: instructions, userContent: content, reasoningEffort: effort,
-                                                             maxOutputTokens: maxOutputTokens, format: .meetingNotes), onProgress: onProgress)
+                                                             maxOutputTokens: maxOutputTokens, materials: materials, format: .meetingNotes), onProgress: onProgress)
         do { return try MeetingNotesSchema.parse(r.outputText) }
         catch { throw OpenAIError.invalidOutput(error.localizedDescription) }
     }
@@ -125,7 +134,8 @@ public struct MeetingNotesGenerator: MeetingNotesProducing {
             : [transcript]
         if chunks.count == 1 {
             progress(0.05, "Writing notes…")
-            let r = try await complete(instructions: instructions, content: context.header() + "Transcript:\n" + transcript) { chars in
+            let r = try await complete(instructions: instructions, content: context.header() + "Transcript:\n" + transcript,
+                                       materials: context.materials) { chars in
                 progress(min(0.95, 0.1 + Double(chars) / 12000.0), "Writing notes…")
             }
             return ProducedMeetingNotes(title: r.title.isEmpty ? context.title : r.title, markdown: r.markdown, model: model)
@@ -136,7 +146,9 @@ public struct MeetingNotesGenerator: MeetingNotesProducing {
         for (i, chunk) in chunks.enumerated() {
             try Task.checkCancellation()
             progress(Double(i) / total, "Writing notes for part \(i + 1) of \(chunks.count)…")
-            let content = context.header()
+            var partContext = context
+            partContext.materials = [] // files are given once, when the parts are combined
+            let content = partContext.header()
                 + "This is part \(i + 1) of \(chunks.count) of ONE recording. Write notes for this part only; they will be combined later.\n"
                 + "Transcript (part \(i + 1)):\n" + chunk
             partials.append(try await complete(instructions: instructions, content: content, onProgress: nil).markdown)
@@ -145,7 +157,8 @@ public struct MeetingNotesGenerator: MeetingNotesProducing {
         let combine = instructions + "\n\nYou are now combining notes written for consecutive parts of ONE recording into a single final set. "
             + "Merge and de-duplicate them, keep every distinct point, decision and action, and write one title. Do not add anything new."
         let joined = partials.enumerated().map { "### Part \($0.offset + 1)\n\($0.element)" }.joined(separator: "\n\n")
-        let r = try await complete(instructions: combine, content: context.header() + "Partial notes:\n" + joined, onProgress: nil)
+        let r = try await complete(instructions: combine, content: context.header() + "Partial notes:\n" + joined,
+                                   materials: context.materials, onProgress: nil)
         return ProducedMeetingNotes(title: r.title.isEmpty ? context.title : r.title, markdown: r.markdown, model: model)
     }
 
@@ -157,7 +170,7 @@ public struct MeetingNotesGenerator: MeetingNotesProducing {
             + "Current notes:\n# \(current.title)\n\n\(current.markdown)\n\n"
             + "Requested changes:\n\(changeRequest.trimmingCharacters(in: .whitespacesAndNewlines))\n\n"
             + "Transcript (for facts):\n" + transcript
-        let r = try await complete(instructions: task, content: content) { chars in
+        let r = try await complete(instructions: task, content: content, materials: context.materials) { chars in
             progress(min(0.95, 0.1 + Double(chars) / 12000.0), "Making your changes…")
         }
         return ProducedMeetingNotes(title: r.title.isEmpty ? current.title : r.title, markdown: r.markdown, model: model)

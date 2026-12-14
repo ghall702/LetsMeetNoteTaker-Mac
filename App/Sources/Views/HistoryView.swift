@@ -524,6 +524,8 @@ struct JobSection: View {
             Button("Resume") { model.retry(job) }
         case .submitted:
             Button("Check Status") { Task { await model.syncStatuses(force: true) } }
+        case .saved:
+            EmptyView()
         }
     }
 

@@ -12,6 +12,8 @@
 ### What's in 2.3 — meeting notes, and "what would you like to change?"
 - **Notes for anything, not just lessons.** On the Confirm screen, open the pupil menu and choose **Other**. Pick what it is — lesson notes, parents' meeting, consultation, professional meeting or other — and the matching prompt fills in. You can edit it and add your own instructions (type or speak them).
 - These recordings are transcribed and written up the same way, but **nothing is uploaded**: the notes and recording stay on this Mac, in the new **Meetings** page.
+- **Files for context:** add an agenda, a report or other papers (on the Confirm screen or later in Meetings). OpenAI reads them to get names and details right; they're never uploaded.
+- **Other** starts on the professional meeting prompt; choose another type with one click.
 - **Edit the notes in the app** (Markdown with a live preview), and **export** them as a designed **PDF** or a **Word** document.
 - **Regenerate → "What would you like to change?"** — type or **speak** (transcribed on this Mac with Whisper) what you want changed, and the notes are revised rather than rewritten. Works for meetings (the old version is kept and can be restored) and for lessons (you review the new version, then it replaces the notes on LetsMeet as before).
 - For lessons on LetsMeet, Regenerate starts from the notes as they are on the website now, once LetsMeet supports it (docs/LOVABLE-NOTE-CONTENT.md); until then it uses the copy on this Mac, and the existing check stops it overwriting edits made on the website.
