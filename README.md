@@ -11,7 +11,7 @@ writes structured revision notes with OpenAI and sends them to LetsMeet, where t
 
 [![Download for Mac](https://img.shields.io/badge/Download-macOS%20DMG-2F4135?style=for-the-badge&logo=apple&logoColor=white)](../../releases)
 &nbsp;
-![Version 2.2](https://img.shields.io/badge/version-2.2-9FB096?style=for-the-badge)
+![Version 2.3](https://img.shields.io/badge/version-2.3-9FB096?style=for-the-badge)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%20Sonoma%2B-5F6B64?style=for-the-badge)
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native-5F6B64?style=for-the-badge)
 
@@ -105,6 +105,7 @@ When Zoom finishes converting, a notification offers **Review**. The Confirm scr
 <td valign="top">
 
 ### 🔁 Review, regenerate, replace
+- **"What would you like to change?"** — type or speak it, and the notes are revised
 - **Regenerate Notes** from the saved transcript — choose a prompt, model and extra instructions
 - **Side-by-side comparison** with changed sections highlighted
 - **Replace Existing Notes** on LetsMeet (no duplicates), safe retries and version-conflict handling
@@ -133,6 +134,21 @@ When Zoom finishes converting, a notification offers **Review**. The Confirm scr
 - Lesson length sent to LetsMeet (admin-only)
 
 </td>
+</tr>
+</table>
+
+## Meeting notes (kept on this Mac)
+
+Not every recording is a lesson. Choose **Other** on the Confirm screen, pick what it is (lesson notes,
+parents' meeting, consultation, professional meeting or other), and adjust the prompt or add instructions.
+It's transcribed and written up the same way, but nothing is uploaded: the notes live on the **Meetings** page,
+where you can edit them, regenerate them ("What would you like to change?", typed or spoken) and export a
+designed **PDF** or **Word** document.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/confirm-meeting.jpg" alt="Confirm screen in Other mode with prompt presets"><br><sub><b>Other</b> — choose the kind of notes; the prompt fills in and can be edited</sub></td>
+<td width="50%"><img src="docs/images/meetings-light.jpg" alt="Meetings page"><br><sub><b>Meetings</b> — edit, regenerate, export to PDF or Word</sub></td>
 </tr>
 </table>
 
