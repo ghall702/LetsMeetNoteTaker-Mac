@@ -16,6 +16,8 @@ public struct LessonConfirmation: Sendable {
     public var recordings: [RecordingRef]
     /// Combined mode: recordings transcribed and uploaded but left out of what OpenAI reads.
     public var notesExcludedRecordingIds: Set<UUID> = []
+    /// Set for notes that stay on this Mac (not a LetsMeet lesson): no room is needed.
+    public var meeting: MeetingDetails?
 
     public init(roomId: String, roomName: String, studentId: UUID?, pupilName: String, lessonDate: String, startedAt: Date?,
                 dateSource: DateSource, mode: ProcessingMode, meetingTopic: String, sourceFolder: String, recordings: [RecordingRef]) {
@@ -57,7 +59,7 @@ public enum LessonFactory {
         guard !c.recordings.isEmpty else { throw LessonFactoryError.noRecordings }
         if c.mode == .single && c.recordings.count != 1 { throw LessonFactoryError.singleNeedsOneRecording }
         if c.mode == .combined && c.recordings.count > 20 { throw LessonFactoryError.tooManyRecordings }
-        guard Room.isValidRoomId(c.roomId) else { throw LessonFactoryError.invalidRoom }
+        if c.meeting == nil { guard Room.isValidRoomId(c.roomId) else { throw LessonFactoryError.invalidRoom } }
         let tz = settings.timeZone
         guard CoreFormat.parseLessonDate(c.lessonDate, timeZone: tz) != nil else { throw LessonFactoryError.invalidDate }
 
@@ -90,10 +92,15 @@ public enum LessonFactory {
             return at.addingTimeInterval(TimeInterval(last.durationSec))
         }()
 
-        return Lesson(roomId: c.roomId, studentId: c.studentId, pupilName: c.pupilName, roomName: c.roomName, lessonDate: c.lessonDate,
-                      startedAt: c.startedAt, endedAt: endedAt, dateSource: c.dateSource, mode: c.mode, meetingTopic: c.meetingTopic,
-                      sourceFolder: c.sourceFolder, timeZoneIdentifier: tz.identifier, recordings: recs, jobs: jobs,
-                      createdAt: now, reprocessOf: reprocessOf)
+        var lesson = Lesson(roomId: c.roomId, studentId: c.studentId, pupilName: c.pupilName, roomName: c.roomName, lessonDate: c.lessonDate,
+                            startedAt: c.startedAt, endedAt: endedAt, dateSource: c.dateSource, mode: c.mode, meetingTopic: c.meetingTopic,
+                            sourceFolder: c.sourceFolder, timeZoneIdentifier: tz.identifier, recordings: recs, jobs: jobs,
+                            createdAt: now, reprocessOf: reprocessOf)
+        if let m = c.meeting {
+            lesson.kind = .meeting
+            lesson.meeting = m
+        }
+        return lesson
     }
 
     /// "Reprocess anyway": a brand-new lesson with brand-new submission ids.
@@ -102,6 +109,7 @@ public enum LessonFactory {
         var c = LessonConfirmation(roomId: lesson.roomId, roomName: lesson.roomName, studentId: lesson.studentId, pupilName: lesson.pupilName,
                                    lessonDate: lesson.lessonDate, startedAt: lesson.startedAt, dateSource: lesson.dateSource, mode: lesson.mode,
                                    meetingTopic: lesson.meetingTopic, sourceFolder: lesson.sourceFolder, recordings: recs)
+        c.meeting = lesson.meeting
         let excluded = lesson.jobs.flatMap { $0.notesExcludedRecordingIds ?? [] }
         c.notesExcludedRecordingIds = Set(NotesInput.remapExclusions(excluded, from: lesson.recordings, to: recs) ?? [])
         return try make(c, settings: settings, held: held, now: now, reprocessOf: lesson.id)

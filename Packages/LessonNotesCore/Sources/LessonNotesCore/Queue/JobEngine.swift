@@ -102,6 +102,8 @@ public struct EngineDependencies: Sendable {
     /// macOS memory pressure (the app wires this to a DispatchSource); reduces new transcriptions.
     public var memoryPressure: @Sendable () -> MemoryPressureLevel
     public var makeLessonLengthSetter: (@Sendable () throws -> LessonLengthSetting)?
+    /// Writes notes for recordings that aren't LetsMeet lessons (kept on this Mac).
+    public var makeMeetingProducer: (@Sendable () throws -> MeetingNotesProducing)?
     /// Prepares lesson files as OpenAI context.
     public var materialLoader = MaterialLoader()
 
@@ -132,6 +134,8 @@ public enum EngineEvent: Sendable, Equatable {
     case replacementNeedsAttention(jobId: UUID, message: String)
     /// A recording being transcribed ahead of confirmation (nil status: no longer tracked).
     case early(path: String, status: EarlyTranscriptStatus?)
+    /// Notes that stay on this Mac are ready.
+    case saved(jobId: UUID)
     case idle
 }
 
@@ -573,7 +577,12 @@ public actor JobEngine {
                 switch job.stage {
                 case .queued, .extracting, .transcribing:
                     if store.transcriptState(jobId: jobId) == .valid {
-                        update(jobId) { $0.hasTranscript = true; $0.stage = $0.notes != nil ? .submitting : .summarising }
+                        let meeting = lesson.isMeeting
+                        update(jobId) {
+                            $0.hasTranscript = true
+                            $0.stage = meeting ? ($0.meetingVersions?.isEmpty == false ? .saved : .summarising)
+                                               : ($0.notes != nil ? .submitting : .summarising)
+                        }
                         if phase == .transcription { return }
                         continue
                     }
@@ -583,7 +592,8 @@ public actor JobEngine {
                     return // release the transcription slot; summarising is scheduled separately
                 case .summarising:
                     guard phase == .network else { return }
-                    if job.notes != nil { update(jobId) { $0.stage = .submitting }; continue }
+                    if lesson.isMeeting, job.meetingVersions?.isEmpty == false { update(jobId) { $0.stage = .saved }; return }
+                    if !lesson.isMeeting, job.notes != nil { update(jobId) { $0.stage = .submitting }; continue }
                     if store.settings.openAIHeld(lessonDate: lesson.lessonDate, job: job, now: now()) {
                         update(jobId) { $0.statusMessage = Self.openAIPausedMessage }
                         return
@@ -725,7 +735,38 @@ public actor JobEngine {
         }
     }
 
+    /// Notes that stay on this Mac: written from the transcript with the chosen prompt, then saved.
+    private func meetingSummariseStage(lesson: Lesson, job: Job) async throws {
+        guard let transcript = store.transcript(jobId: job.id) else { throw PipelineError.transcriptMissing }
+        guard let make = deps.makeMeetingProducer else { throw PipelineError.lessonMissing }
+        let details = lesson.meeting ?? MeetingDetails(type: .other, title: lesson.meetingTopic)
+        update(job.id) { $0.statusMessage = "Writing notes" }
+        let producer = try make()
+        let context = MeetingRequestContext(type: details.type, title: details.title, date: lesson.lessonDate,
+                                            recordingSummary: NotesInput.recordingSummary(lesson: lesson, job: job))
+        let jobId = job.id
+        let handler = eventHandler
+        let produced = try await UsageContext.$current.withValue(UsageContext(lessonId: lesson.id, jobId: jobId, purpose: .lessonNotes)) {
+            try await producer.produceMeetingNotes(transcript: NotesInput.transcriptText(transcript, lesson: lesson, job: job),
+                                                   context: context, instructions: details.effectiveInstructions) { p, msg in
+                handler?(.progress(jobId: jobId, fraction: p, message: msg))
+            }
+        }
+        let notes = MeetingNotes(title: produced.title, markdown: produced.markdown, createdAt: now(), source: .generated, model: produced.model)
+        update(job.id) {
+            $0.meetingVersions = [notes]
+            $0.summaryModel = produced.model
+            $0.stage = .saved
+            $0.statusMessage = nil
+            $0.attempts = 0
+            $0.firstRetryAt = nil
+            $0.completedStagesAt["summarised"] = now()
+        }
+        emit(.saved(jobId: job.id))
+    }
+
     private func summariseStage(lesson: Lesson, job: Job) async throws {
+        if lesson.isMeeting { try await meetingSummariseStage(lesson: lesson, job: job); return }
         guard let transcript = store.transcript(jobId: job.id) else { throw PipelineError.transcriptMissing }
         let settings = store.settings
         let mapping = store.mapping(id: lesson.studentId)

@@ -609,7 +609,7 @@ public final class LibraryStore: @unchecked Sendable {
         for l in allLessons {
             for j in l.jobs where j.hasTranscript {
                 // Never purge a transcript that still has to be uploaded (failed / needs attention / in progress).
-                guard j.stage == .submitted || j.stage == .cancelled else { continue }
+                guard j.stage == .submitted || j.stage == .saved || j.stage == .cancelled else { continue }
                 let saved = transcript(jobId: j.id)?.savedAt ?? j.createdAt
                 if now.timeIntervalSince(saved) > interval {
                     deleteTranscript(jobId: j.id, now: now)

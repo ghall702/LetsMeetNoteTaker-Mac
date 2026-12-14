@@ -11,12 +11,21 @@ public struct RegenerationOptions: Sendable, Equatable {
     public var additionalInstructions: String
     /// Combined lessons: recordings to leave out of what OpenAI reads. nil = keep the lesson's choice.
     public var notesExcludedRecordingIds: Set<UUID>?
+    /// "What would you like to change?" — when set, the current notes are revised rather than rewritten.
+    public var changeRequest: String
+    /// The note as it is now on LetsMeet (if the website provided it); revised instead of the local copy.
+    public var liveContent: RemoteNoteContent?
 
-    public init(prompt: PromptChoice = .current, additionalInstructions: String = "", notesExcludedRecordingIds: Set<UUID>? = nil) {
+    public init(prompt: PromptChoice = .current, additionalInstructions: String = "", notesExcludedRecordingIds: Set<UUID>? = nil,
+                changeRequest: String = "", liveContent: RemoteNoteContent? = nil) {
         self.prompt = prompt
         self.additionalInstructions = additionalInstructions
         self.notesExcludedRecordingIds = notesExcludedRecordingIds
+        self.changeRequest = changeRequest
+        self.liveContent = liveContent
     }
+
+    public var isRevision: Bool { !changeRequest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 public enum RegenerationError: Error, LocalizedError, Equatable {
@@ -75,16 +84,36 @@ public enum NotesRegeneration {
             excluded = Set(kept.count < ids.count ? kept : [])
             store.updateJob(id: jobId, now: now) { $0.notesExcludedRecordingIds = kept.isEmpty || kept.count == ids.count ? nil : kept }
         }
+        // "What would you like to change?": revise the current notes (the website's copy if it was fetched).
+        var instructions = prompt.effectiveInstructions
+        var baseVersion = store.job(id: jobId)?.remoteVersion
+        if options.isRevision {
+            let current: String
+            if let live = options.liveContent {
+                current = live.asMarkdown
+                if let v = live.version { baseVersion = v }
+            } else {
+                let notes = job.currentVersion?.notes ?? job.notes ?? GeneratedNotes(title: lesson.title)
+                current = (try? JSONCoding.encoder(pretty: true).encode(NotesSchema.sanitise(notes))).map { String(decoding: $0, as: UTF8.self) } ?? ""
+            }
+            instructions += NotesRevisionText.lessonTask(currentNotesJSON: current, changeRequest: options.changeRequest)
+        }
+        let finalInstructions = instructions
         let produced = try await UsageContext.$current.withValue(UsageContext(lessonId: lesson.id, jobId: jobId, purpose: .regenerate)) {
             try await producer.produceNotes(transcript: NotesInput.transcriptText(transcript, lesson: lesson, job: job, excluding: excluded),
                                             context: context(for: lesson, job: job, mapping: mapping, materials: materials, excluding: excluded),
-                                            instructions: prompt.effectiveInstructions, progress: progress)
+                                            instructions: finalInstructions, progress: progress)
         }
-        let extra = options.additionalInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        var extraParts: [String] = []
+        let change = options.changeRequest.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !change.isEmpty { extraParts.append("Changes asked for: " + change) }
+        let extraText = options.additionalInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !extraText.isEmpty { extraParts.append(extraText) }
+        let extra = extraParts.joined(separator: "\n")
         let version = NoteVersion(createdAt: now, kind: .regenerated, state: .draft, notes: produced.notes, model: produced.model,
-                                  effort: produced.effort, promptSource: prompt.source, promptSnapshot: prompt.effectiveInstructions,
+                                  effort: produced.effort, promptSource: prompt.source, promptSnapshot: finalInstructions,
                                   additionalInstructions: extra.isEmpty ? nil : extra, adjustments: produced.adjustments,
-                                  baseVersion: store.job(id: jobId)?.remoteVersion)
+                                  baseVersion: baseVersion)
         store.updateJob(id: jobId, now: now) { j in
             j.materialiseVersions()
             j.noteVersions?.append(version)

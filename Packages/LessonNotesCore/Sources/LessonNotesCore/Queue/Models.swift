@@ -20,6 +20,8 @@ public enum JobStage: String, Codable, Sendable, CaseIterable {
     case summarising
     case submitting
     case submitted
+    /// Notes that stay on this Mac (meetings): finished, nothing is uploaded.
+    case saved
     case failed
     case cancelled
 
@@ -32,6 +34,7 @@ public enum JobStage: String, Codable, Sendable, CaseIterable {
         case .summarising: return "Summarising"
         case .submitting: return "Submitting"
         case .submitted: return "Submitted"
+        case .saved: return "Notes ready"
         case .failed: return "Failed"
         case .cancelled: return "Cancelled"
         }
@@ -186,6 +189,8 @@ public struct Job: Codable, Identifiable, Equatable, Sendable {
     /// Combined lessons: recordings that are transcribed and uploaded as usual but left out of
     /// what OpenAI reads (e.g. a chat recorded before the lesson proper). nil or empty = all.
     public var notesExcludedRecordingIds: [UUID]?
+    /// Meetings: every version of the notes, oldest first (the last is current).
+    public var meetingVersions: [MeetingNotes]?
 
     /// Files can be changed whenever the lesson isn't mid-upload. Before upload, a change
     /// discards a prepared upload (new submission id). After upload, the change stays on this
@@ -256,6 +261,10 @@ public struct Lesson: Codable, Identifiable, Equatable, Sendable {
     public var jobs: [Job]
     public var createdAt: Date
     public var reprocessOf: UUID?
+    /// nil = a LetsMeet lesson (older data).
+    public var kind: LessonKind?
+    /// Meetings: type, title, prompt and instructions.
+    public var meeting: MeetingDetails?
 
     public init(id: UUID = UUID(), roomId: String, studentId: UUID?, pupilName: String, roomName: String, lessonDate: String,
                 startedAt: Date?, endedAt: Date?, dateSource: DateSource, mode: ProcessingMode, meetingTopic: String,

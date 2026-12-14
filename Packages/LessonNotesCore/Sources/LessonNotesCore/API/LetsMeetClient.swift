@@ -222,9 +222,19 @@ public struct LetsMeetClient: Sendable {
     }
 
     public func status(of id: String) async throws -> NoteStatusResponse {
+        try await status(of: id, includeContent: false)
+    }
+
+    /// `GET /notes/{id}?include=content` also returns the note's current text (if the website supports it).
+    public func status(of id: String, includeContent: Bool) async throws -> NoteStatusResponse {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._:-"))
         let safe = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
-        let (data, http) = try await transport.send(makeRequest("notes/\(safe)"))
+        var request = makeRequest("notes/\(safe)")
+        if includeContent, let u = request.url, var comps = URLComponents(url: u, resolvingAgainstBaseURL: false) {
+            comps.queryItems = [URLQueryItem(name: "include", value: "content")]
+            request.url = comps.url ?? u
+        }
+        let (data, http) = try await transport.send(request)
         if http.statusCode == 404 {
             if let r = try? JSONDecoder().decode(NoteStatusResponse.self, from: data) { return r }
             return NoteStatusResponse(noteId: nil, submissionId: id, status: .deleted)

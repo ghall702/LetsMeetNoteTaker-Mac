@@ -111,6 +111,22 @@ final class MockNotes: NotesProducing, @unchecked Sendable {
     }
 }
 
+final class MockMeetingNotes: MeetingNotesProducing, @unchecked Sendable {
+    let calls = Box<[String]>([])
+    let lastContext = Box<MeetingRequestContext?>(nil)
+    func produceMeetingNotes(transcript: String, context: MeetingRequestContext, instructions: String,
+                             progress: @escaping @Sendable (Double, String) -> Void) async throws -> ProducedMeetingNotes {
+        calls.mutate { $0.append("WRITE\n" + instructions + "\n<<TRANSCRIPT>>\n" + transcript) }
+        lastContext.value = context
+        return ProducedMeetingNotes(title: "Meeting with Mrs Smith", markdown: "## Summary\nWe discussed Daniel's progress.", model: "meet-model")
+    }
+    func reviseMeetingNotes(current: MeetingNotes, changeRequest: String, transcript: String, context: MeetingRequestContext,
+                            instructions: String, progress: @escaping @Sendable (Double, String) -> Void) async throws -> ProducedMeetingNotes {
+        calls.mutate { $0.append("REVISE\n" + changeRequest + "\n<<CURRENT>>\n" + current.markdown) }
+        return ProducedMeetingNotes(title: current.title, markdown: current.markdown + "\n\n## Actions\n- [ ] Send the report", model: "meet-model")
+    }
+}
+
 final class MockSubmitter: NoteSubmitting, @unchecked Sendable {
     let bodies = Box<[Data]>([])
     let files = Box<[[UploadFile]]>([])
@@ -142,6 +158,7 @@ struct Harness {
     let extractor = MockExtractor()
     let transcriber = MockTranscriber()
     let notes = MockNotes()
+    let meetingNotes = MockMeetingNotes()
     let submitter = MockSubmitter()
     let online = Box<Bool>(true)
     let clock = Box<Date>(Date(timeIntervalSince1970: 1_800_000_000))
@@ -155,8 +172,10 @@ struct Harness {
 
     func engine() -> JobEngine {
         let ex = extractor, tr = transcriber, no = notes, su = submitter, on = online, cl = clock
-        let deps = EngineDependencies(extractor: ex, transcriber: tr, makeNotesProducer: { no }, makeSubmitter: { su },
+        var deps = EngineDependencies(extractor: ex, transcriber: tr, makeNotesProducer: { no }, makeSubmitter: { su },
                                       isOnline: { on.value }, appVersion: "1.0.0-test")
+        let mn = meetingNotes
+        deps.makeMeetingProducer = { mn }
         return JobEngine(store: store, deps: deps, tempRoot: tempRoot, retryPolicy: RetryPolicy(jitterFraction: 0), now: { cl.value })
     }
 

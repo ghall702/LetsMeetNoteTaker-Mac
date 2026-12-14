@@ -103,9 +103,22 @@ public struct ResponsesRequest: Sendable, Equatable {
     public var maxOutputTokens: Int?
     /// Lesson files sent after the user text (extracted text, images or PDFs).
     public var materials: [ContextMaterial]
+    /// Which JSON shape OpenAI must return.
+    public var format: OutputFormat
+
+    public enum OutputFormat: Sendable, Equatable {
+        case lessonNotes, meetingNotes
+        var textFormat: [String: Any] {
+            switch self {
+            case .lessonNotes: return NotesSchema.textFormat
+            case .meetingNotes: return MeetingNotesSchema.textFormat
+            }
+        }
+    }
 
     public init(model: String, instructions: String, userContent: String, reasoningEffort: ReasoningEffort = .modelDefault, maxOutputTokens: Int? = nil,
-                materials: [ContextMaterial] = []) {
+                materials: [ContextMaterial] = [], format: OutputFormat = .lessonNotes) {
+        self.format = format
         self.model = model
         self.instructions = instructions
         self.userContent = userContent
@@ -143,7 +156,7 @@ public struct ResponsesRequest: Sendable, Equatable {
             "store": false,
             "instructions": instructions,
             "input": [["role": "user", "content": inputContent]],
-            "text": NotesSchema.textFormat,
+            "text": format.textFormat,
             "stream": stream,
         ]
         if let e = reasoningEffort.apiValue { b["reasoning"] = ["effort": e] }

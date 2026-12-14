@@ -175,10 +175,13 @@ public struct NoteStatusResponse: Codable, Sendable, Equatable {
     public var lessonLength: Int?
     /// Files on LetsMeet (nil when the response does not list them).
     public var files: [RemoteFile]?
+    /// The note's current text, when requested with `?include=content` (nil if the website
+    /// doesn't support it yet).
+    public var content: RemoteNoteContent?
 
     enum CodingKeys: String, CodingKey {
         case noteId = "note_id", submissionId = "submission_id", roomId = "room_id", status, createdAt = "created_at",
-             updatedAt = "updated_at", publishedAt = "published_at", replayed, version, lessonLength = "lesson_length", files
+             updatedAt = "updated_at", publishedAt = "published_at", replayed, version, lessonLength = "lesson_length", files, content
     }
 
     public init(noteId: String?, submissionId: String, roomId: String? = nil, status: NoteStatus, createdAt: String? = nil,
@@ -351,5 +354,37 @@ public struct NoteFilesResponse: Codable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey { case noteId = "note_id", submissionId = "submission_id", status, version, files }
     public init(noteId: String? = nil, submissionId: String? = nil, status: NoteStatus? = nil, version: Int? = nil, files: [RemoteFile]? = nil) {
         self.noteId = noteId; self.submissionId = submissionId; self.status = status; self.version = version; self.files = files
+    }
+}
+
+
+/// A note's text as it is now on LetsMeet (including any edits made in Admin Tools).
+public struct RemoteNoteContent: Codable, Sendable, Equatable {
+    public var title: String
+    /// The pupil-facing notes as Markdown.
+    public var summary: String
+    public var privateNotes: String?
+    public var version: Int?
+    public var updatedAt: String?
+    public var updatedBy: String?
+
+    enum CodingKeys: String, CodingKey {
+        case title, summary, privateNotes = "private_notes", version, updatedAt = "updated_at", updatedBy = "updated_by"
+    }
+
+    public init(title: String, summary: String, privateNotes: String? = nil, version: Int? = nil, updatedAt: String? = nil, updatedBy: String? = nil) {
+        self.title = title
+        self.summary = summary
+        self.privateNotes = privateNotes
+        self.version = version
+        self.updatedAt = updatedAt
+        self.updatedBy = updatedBy
+    }
+
+    /// The text given to OpenAI as "current notes".
+    public var asMarkdown: String {
+        var s = "# \(title)\n\n\(summary)"
+        if let p = privateNotes?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty { s += "\n\n## Private tutor notes (not shown to the pupil)\n\(p)" }
+        return s
     }
 }
