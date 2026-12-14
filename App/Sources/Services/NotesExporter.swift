@@ -217,16 +217,18 @@ enum NotesExporter {
             var range = layout.glyphRange(for: c)
             if NSMaxRange(range) >= layout.numberOfGlyphs { break }
             // A heading at the foot of a page moves to the next page with its text.
-            for _ in 0..<3 {
+            repeat {
                 let chars = layout.characterRange(forGlyphRange: range, actualGlyphRange: nil)
                 guard chars.length > 0 else { break }
-                let last = (storage.string as NSString).paragraphRange(for: NSRange(location: NSMaxRange(chars) - 1, length: 0))
-                guard last.location > chars.location, storage.attribute(keepWithNext, at: last.location, effectiveRange: nil) != nil else { break }
+                let text = storage.string as NSString
+                let last = text.paragraphRange(for: NSRange(location: NSMaxRange(chars) - 1, length: 0))
+                guard last.location > chars.location, storage.attribute(keepWithNext, at: last.location, effectiveRange: nil) != nil,
+                      text.character(at: last.location) != 0x0C else { break }
                 // A form feed is a container break: the heading starts the next page.
                 let attrs = storage.attributes(at: last.location, effectiveRange: nil)
                 storage.insert(NSAttributedString(string: "\u{000C}", attributes: attrs), at: last.location)
                 range = layout.glyphRange(for: c)
-            }
+            } while false
             if NSMaxRange(range) >= layout.numberOfGlyphs { break }
         }
 
