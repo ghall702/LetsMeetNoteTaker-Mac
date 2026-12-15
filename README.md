@@ -11,7 +11,7 @@ writes structured revision notes with OpenAI and sends them to LetsMeet, where t
 
 [![Download for Mac](https://img.shields.io/badge/Download-macOS%20DMG-2F4135?style=for-the-badge&logo=apple&logoColor=white)](../../releases)
 &nbsp;
-![Version 2.3](https://img.shields.io/badge/version-2.3-9FB096?style=for-the-badge)
+![Version 2.4](https://img.shields.io/badge/version-2.4-9FB096?style=for-the-badge)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%20Sonoma%2B-5F6B64?style=for-the-badge)
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native-5F6B64?style=for-the-badge)
 
@@ -99,7 +99,7 @@ When Zoom finishes converting, a notification offers **Review**. The Confirm scr
 - Markdown headings, lists, tables and bold, previewed exactly as pupils see them
 - Strict empty-field rules: nothing invented, no "None" filler
 - Global prompt plus optional **per-pupil prompts**
-- **Lesson files** (slides, pupil work, your exemplars) used as AI context and shared with the pupil
+- **Lesson files** (up to ten: slides, lesson plans, pupil work, joint work, your exemplars and HTML **educational games** pupils can play) used as AI context and shared with the pupil
 
 </td>
 <td valign="top">

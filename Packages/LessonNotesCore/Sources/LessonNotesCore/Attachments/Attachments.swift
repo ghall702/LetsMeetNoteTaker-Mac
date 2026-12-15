@@ -5,21 +5,27 @@ import FoundationXML
 
 /// What a lesson file is, so OpenAI can treat it correctly. Never sent to the website.
 public enum AttachmentRole: String, Codable, Sendable, CaseIterable, Identifiable {
-    case slides, studentWork, exemplar, other
+    case slides, lessonPlan, studentWork, jointWork, exemplar, game, other
     public var id: String { rawValue }
     public var label: String {
         switch self {
         case .slides: return "Slides"
+        case .lessonPlan: return "Lesson plan"
         case .studentWork: return "Student work"
+        case .jointWork: return "Joint work"
         case .exemplar: return "My work (exemplar)"
+        case .game: return "Educational game"
         case .other: return "Other material"
         }
     }
     public var systemImage: String {
         switch self {
         case .slides: return "rectangle.on.rectangle"
+        case .lessonPlan: return "list.bullet.clipboard"
         case .studentWork: return "person.crop.square"
+        case .jointWork: return "person.2.crop.square.stack"
         case .exemplar: return "star.square"
+        case .game: return "gamecontroller"
         case .other: return "doc"
         }
     }
@@ -28,7 +34,10 @@ public enum AttachmentRole: String, Codable, Sendable, CaseIterable, Identifiabl
         switch self {
         case .slides: return "the tutor's lesson slides used during this lesson"
         case .studentWork: return "work produced by the pupil (student-produced, may contain the pupil's own errors)"
+        case .lessonPlan: return "the tutor's plan for this lesson (what was intended — base the notes on what actually happened, and use the plan for objectives, terminology and structure)"
+        case .jointWork: return "work the tutor and pupil produced together during this lesson (worked on jointly; any mistakes may have been corrected together)"
         case .exemplar: return "exemplar modelling material written by the tutor (a model of what good work looks like)"
+        case .game: return "an interactive educational game (a single HTML file) the pupil can play from Lesson files to practise what was taught"
         case .other: return "lesson material provided by the tutor"
         }
     }
@@ -92,12 +101,19 @@ public struct LessonAttachment: Codable, Sendable, Equatable, Identifiable {
 
 /// Website rules for `file_uploads` (Lesson Notes API).
 public enum AttachmentRules {
-    public static let maxFiles = 5
+    /// Files per note (raised from five on 15 Dec 2026).
+    public static let maxFiles = 10
     public static let maxFileBytes = 20_000_000
+    /// All files in one request together.
+    public static let maxTotalFileBytes = 100_000_000
     public static let maxRequestBytes = 106_100_000
     public static let maxFilenameLength = 200
 
-    public static let allowedExtensions: [String] = ["pdf", "docx", "doc", "txt", "csv", "pptx", "ppt", "xlsx", "xls", "png", "jpg", "jpeg", "webp"]
+    public static let allowedExtensions: [String] = ["pdf", "docx", "doc", "txt", "csv", "pptx", "ppt", "xlsx", "xls", "png", "jpg", "jpeg", "webp", "html", "htm"]
+
+    public static func isHTML(_ filename: String) -> Bool {
+        ["html", "htm"].contains((filename as NSString).pathExtension.lowercased())
+    }
 
     public static func contentType(forExtension e: String) -> String {
         switch e.lowercased() {
@@ -113,6 +129,7 @@ public enum AttachmentRules {
         case "png": return "image/png"
         case "jpg", "jpeg": return "image/jpeg"
         case "webp": return "image/webp"
+        case "html", "htm": return "text/html"
         default: return "application/octet-stream"
         }
     }
@@ -124,13 +141,15 @@ public enum AttachmentRules {
         case tooMany
         case badFilename(String)
         case requestTooLarge(Int)
+        case filesTooLarge(Int)
         public var errorDescription: String? {
             switch self {
             case .unsupportedType(let n):
-                return "“\(n)” can't be attached. Allowed: PDF, Word, PowerPoint, Excel, text, CSV and images (PNG, JPG, WebP). Audio and video are never uploaded."
+                return "“\(n)” can't be attached. Allowed: PDF, Word, PowerPoint, Excel, text, CSV, images (PNG, JPG, WebP) and HTML games. Audio and video are never uploaded."
             case .empty(let n): return "“\(n)” is empty."
             case .tooLarge(let n, let b): return "“\(n)” is \(b.formatted()) bytes; each file must be 20 MB (20,000,000 bytes) or smaller."
             case .tooMany: return "A lesson note can have at most \(AttachmentRules.maxFiles) files."
+            case .filesTooLarge(let b): return "The files add up to \(b.formatted()) bytes; together they must be 100 MB (100,000,000 bytes) or less."
             case .badFilename(let n): return "“\(n)” has a name the website can't accept (1–200 characters, no slashes)."
             case .requestTooLarge(let b): return "The note and its files total \(b.formatted()) bytes, above the website's 106.1 MB limit. Remove a file."
             }
@@ -182,6 +201,8 @@ public enum AttachmentRules {
     public static func check(_ files: [LessonAttachment], noteJSONBytes: Int) -> Problem? {
         if files.count > maxFiles { return .tooMany }
         for f in files { if let p = check(filename: f.filename, byteCount: f.byteCount) { return p } }
+        let fileBytes = files.reduce(0) { $0 + $1.byteCount }
+        if fileBytes > maxTotalFileBytes { return .filesTooLarge(fileBytes) }
         let total = MultipartBody.estimatedSize(noteJSONBytes: noteJSONBytes, files: files.map { ($0.filename, $0.contentType, $0.byteCount) })
         if total > maxRequestBytes { return .requestTooLarge(total) }
         return nil
@@ -290,7 +311,8 @@ public struct MaterialLoader: Sendable {
             return .text(s, truncated: false)
         }
         switch a.fileExtension {
-        case "txt", "csv":
+        case "txt", "csv", "html", "htm":
+            // HTML games go to OpenAI as their source, so it can describe what the game does.
             guard let d = try? Data(contentsOf: url) else { return .unreadable }
             return text(String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1))
         case "docx", "pptx", "xlsx":
@@ -452,4 +474,47 @@ final class XMLText: NSObject, XMLParserDelegate {
         if breakTags.contains(name) { out += "\n" }
     }
     func parser(_ parser: XMLParser, foundCharacters s: String) { if capture { out += s } }
+}
+
+
+/// Checks an HTML game against LetsMeet's rules (one self-contained file, no browser storage).
+/// These are warnings: the file can still be uploaded.
+public enum HTMLGameCheck {
+    static let refPattern = try! NSRegularExpression(
+        pattern: #"(?:<(?:script|img|link|audio|video|source|iframe)[^>]*?\s(?:src|href)\s*=\s*["']([^"']+)["'])|(?:url\(\s*["']?([^"')]+)["']?\s*\))"#,
+        options: [.caseInsensitive])
+
+    public static func warnings(html: String) -> [String] {
+        var out: [String] = []
+        let ns = html as NSString
+        var local: [String] = []
+        var cdn = false
+        for m in refPattern.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+            for i in 1...2 where m.range(at: i).location != NSNotFound {
+                let ref = ns.substring(with: m.range(at: i)).trimmingCharacters(in: .whitespaces)
+                let lower = ref.lowercased()
+                if lower.hasPrefix("data:") || lower.hasPrefix("#") || lower.hasPrefix("javascript:") || lower.hasPrefix("mailto:") || lower.isEmpty { continue }
+                if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("//") { cdn = true; continue }
+                local.append(ref)
+            }
+        }
+        if !local.isEmpty {
+            let names = Array(Set(local)).sorted().prefix(3).joined(separator: ", ")
+            out.append("It links to separate files (\(names)) that won't load on LetsMeet — only this one HTML file is shown. Inline scripts and styles, and embed images and sounds as data: URLs.")
+        }
+        let storage = ["localStorage", "sessionStorage", "indexedDB", "document.cookie"].filter { html.contains($0) }
+        if !storage.isEmpty && !html.contains("try") {
+            out.append("It uses \(storage.joined(separator: ", ")), which isn't available on LetsMeet and may stop the game. Wrap it in try/catch and keep scores in memory.")
+        }
+        if cdn { out.append("It loads something from the internet (a CDN). That works, but the game breaks if that site is down.") }
+        if html.range(of: #"(?:canvas|body)[^>]*width\s*=\s*["']?\d{3,}"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            out.append("It looks like it uses a fixed size. Pupils play on iPads and Chromebooks, so make it fill the space (width: 100%; height: 100%).")
+        }
+        return out
+    }
+
+    public static func warnings(fileAt url: URL) -> [String] {
+        guard let d = try? Data(contentsOf: url), let s = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1) else { return [] }
+        return warnings(html: s)
+    }
 }

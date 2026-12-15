@@ -46,7 +46,7 @@ final class AttachmentTests: XCTestCase {
         XCTAssertNil(AttachmentRules.check(filename: "Homework.PDF", byteCount: 10))
         XCTAssertEqual(AttachmentRules.check(filename: "lesson.mp4", byteCount: 10), .unsupportedType("lesson.mp4"))
         XCTAssertEqual(AttachmentRules.check(filename: "audio.m4a", byteCount: 10), .unsupportedType("audio.m4a"))
-        XCTAssertEqual(AttachmentRules.check(filename: "page.html", byteCount: 10), .unsupportedType("page.html"))
+        XCTAssertEqual(AttachmentRules.check(filename: "page.exe", byteCount: 10), .unsupportedType("page.exe"))
         XCTAssertEqual(AttachmentRules.check(filename: "a.pdf", byteCount: 0), .empty("a.pdf"))
         XCTAssertNil(AttachmentRules.check(filename: "a.pdf", byteCount: 20_000_000))
         XCTAssertEqual(AttachmentRules.check(filename: "a.pdf", byteCount: 20_000_001), .tooLarge("a.pdf", 20_000_001))
@@ -57,8 +57,12 @@ final class AttachmentTests: XCTestCase {
         let long = String(repeating: "x", count: 300) + ".pdf"
         XCTAssertEqual(AttachmentRules.sanitisedFilename(long).count, 200)
         XCTAssertTrue(AttachmentRules.sanitisedFilename(long).hasSuffix(".pdf"))
-        let six = (0..<6).map { LessonAttachment(filename: "f\($0).pdf", byteCount: 1, sha256: "x") }
-        XCTAssertEqual(AttachmentRules.check(six, noteJSONBytes: 100), .tooMany)
+        let eleven = (0..<11).map { LessonAttachment(filename: "f\($0).pdf", byteCount: 1, sha256: "x") }
+        XCTAssertEqual(AttachmentRules.check(eleven, noteJSONBytes: 100), .tooMany)
+        let ten = (0..<10).map { LessonAttachment(filename: "f\($0).pdf", byteCount: 10_000_000, sha256: "x") }
+        XCTAssertNil(AttachmentRules.check(ten, noteJSONBytes: 100), "ten files adding up to 100 MB fit")
+        let tooBig = (0..<6).map { LessonAttachment(filename: "f\($0).pdf", byteCount: 19_000_000, sha256: "x") }
+        XCTAssertEqual(AttachmentRules.check(tooBig, noteJSONBytes: 100), .filesTooLarge(114_000_000))
         let five = (0..<5).map { LessonAttachment(filename: "f\($0).pdf", byteCount: 20_000_000, sha256: "x") }
         XCTAssertNil(AttachmentRules.check(five, noteJSONBytes: 6_000_000 - 1), "5 × 20 MB + 6 MB note fits under 106.1 MB")
         XCTAssertNotNil(AttachmentRules.check(five, noteJSONBytes: 6_100_000))
@@ -116,10 +120,10 @@ final class AttachmentTests: XCTestCase {
         try Data("changed".utf8).write(to: src) // the original changing later does not affect the stored copy
         XCTAssertEqual(try h.store.attachmentData(jobId: jid, a), Data("worksheet".utf8))
         XCTAssertThrowsError(try h.store.addAttachment(from: try write(Data([1]), "clip.mov"), toJob: jid))
-        for i in 0..<4 { try h.store.addAttachment(from: try write(Data([UInt8(i)]), "p\(i).png"), toJob: jid) }
-        XCTAssertThrowsError(try h.store.addAttachment(from: try write(Data([1]), "six.png"), toJob: jid)) { XCTAssertEqual($0 as? AttachmentRules.Problem, .tooMany) }
+        for i in 0..<9 { try h.store.addAttachment(from: try write(Data([UInt8(i)]), "p\(i).png"), toJob: jid) }
+        XCTAssertThrowsError(try h.store.addAttachment(from: try write(Data([1]), "eleven.png"), toJob: jid)) { XCTAssertEqual($0 as? AttachmentRules.Problem, .tooMany) }
         try h.store.removeAttachment(jobId: jid, id: a.id)
-        XCTAssertEqual(h.store.job(id: jid)?.attachments?.count, 4)
+        XCTAssertEqual(h.store.job(id: jid)?.attachments?.count, 9)
         XCTAssertFalse(FileManager.default.fileExists(atPath: h.store.attachmentURL(jobId: jid, a).path))
         // Role can change any time; files are locked only while the note is being uploaded.
         let first = h.store.job(id: jid)!.attachments![0]

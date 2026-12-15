@@ -503,7 +503,7 @@ struct ConfirmationScreen: View {
                     }
                     .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                 }
-                if shownFiles.count < LibraryStore.maxStoredFiles {
+                if shownFiles.count < fileLimit {
                     addLine(filesDropTargeted ? "Release to add" : "Add files — or drop them here", tone: .lavender, active: filesDropTargeted) {
                         withAnimation(Theme.spring) { addFiles(AttachmentPicker.choose()) }
                     }
@@ -784,7 +784,7 @@ struct ConfirmationScreen: View {
         var problems: [String] = []
         var list = shownFiles
         for u in urls {
-            guard list.count < LibraryStore.maxStoredFiles else { problems.append(AttachmentRules.Problem.tooMany.localizedDescription); break }
+            guard list.count < fileLimit else { problems.append(AttachmentRules.Problem.tooMany.localizedDescription); break }
             let name = AttachmentRules.storedFilename(u.lastPathComponent, pdfPreviewPrefix: model.settings.pdfPreviewPrefix)
             let size = AttachmentPicker.size(u)
             if let p = AttachmentRules.check(filename: name, byteCount: size) { problems.append(p.localizedDescription); continue }
@@ -799,6 +799,9 @@ struct ConfirmationScreen: View {
     }
 
     // MARK: Files per part (separate lessons)
+
+    /// Ten files can go to LetsMeet with a note; meetings keep a few more for context only.
+    var fileLimit: Int { isMeeting ? LibraryStore.maxStoredFiles : AttachmentRules.maxFiles }
 
     var separateFiles: Bool { effectiveMode == .separate }
 
@@ -859,7 +862,7 @@ struct ConfirmationScreen: View {
     func gatherPartFiles() {
         var merged = files
         for row in selectedRows {
-            for f in partFiles[row.id] ?? [] where merged.count < LibraryStore.maxStoredFiles && !merged.contains(where: { $0.url == f.url }) {
+            for f in partFiles[row.id] ?? [] where merged.count < fileLimit && !merged.contains(where: { $0.url == f.url }) {
                 merged.append(f)
             }
         }
@@ -1046,10 +1049,13 @@ struct FileRow: View {
         case "PDF": return .sage
         case "JPG", "JPEG", "PNG", "HEIC", "GIF", "WEBP": return .lavender
         case "DOC", "DOCX", "TXT", "RTF", "MD": return .sand
-        case "PPT", "PPTX", "KEY": return .clay
+        case "PPT", "PPTX", "KEY", "HTML", "HTM": return .clay
         default: return .neutral
         }
     }
+
+    /// Problems an HTML game would have on LetsMeet (warnings only).
+    @State private var gameWarnings: [String] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1086,6 +1092,24 @@ struct FileRow: View {
                 Text(note).font(.system(size: 11)).foregroundStyle(Theme.ink3).padding(.leading, 47)
                     .transition(.opacity)
             }
+            if AttachmentRules.isHTML(file.filename) && !forMeeting {
+                VStack(alignment: .leading, spacing: 4) {
+                    if gameWarnings.isEmpty {
+                        Label(file.role == .game ? "Pupils will see a Play button for this game once you approve the notes."
+                                                 : "Mark it as a Game so pupils get a Play button and the notes mention it.",
+                              systemImage: "gamecontroller").font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                    }
+                    ForEach(gameWarnings, id: \.self) { w in
+                        Label(w, systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(Theme.sandInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.leading, 47).padding(.top, 2)
+                .task(id: file.url) {
+                    let url = file.url
+                    gameWarnings = await Task.detached { HTMLGameCheck.warnings(fileAt: url) }.value
+                }
+            }
         }
         .padding(.vertical, 14)
         .animation(Theme.spring, value: file.includeInContext)
@@ -1110,8 +1134,11 @@ struct RoleMenu: View {
     static func shortLabel(_ r: AttachmentRole) -> String {
         switch r {
         case .slides: return "Slides"
+        case .lessonPlan: return "Lesson plan"
         case .studentWork: return "Student work"
+        case .jointWork: return "Joint work"
         case .exemplar: return "My work"
+        case .game: return "Game"
         case .other: return "Other"
         }
     }
@@ -1119,8 +1146,11 @@ struct RoleMenu: View {
     static func tone(_ r: AttachmentRole) -> Theme.Tone {
         switch r {
         case .slides: return .sage
+        case .lessonPlan: return .sand
         case .studentWork: return .lavender
+        case .jointWork: return .lavender
         case .exemplar: return .sand
+        case .game: return .clay
         case .other: return .neutral
         }
     }

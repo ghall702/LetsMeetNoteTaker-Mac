@@ -52,6 +52,16 @@ public struct NotesRequestContext: Sendable, Equatable {
         Use these files as context alongside the transcript. Base the notes on what was actually taught in the lesson, and use the files to         get details right (exact questions, wording, examples) and to refer the pupil to them where helpful. Slides show what was presented.         Student work is the pupil's own attempt: do not present its mistakes as correct, and use it to inform praise, next steps and private notes.         Exemplar material is the tutor's model of good work: use it to explain what a strong answer looks like. Do not invent content from the files         that was not part of the lesson.
 
         """
+        if materials.contains(where: { $0.role == .jointWork }) {
+            s += "Joint work was produced by the tutor and pupil together during the lesson: treat it as what was done in the lesson, not as the pupil's independent attempt.\n"
+        }
+        let games = materials.filter { $0.role == .game }
+        if !games.isEmpty {
+            s += "Educational games (HTML; their source code is included): for each game, add one short, warm, pupil-friendly item to `next_steps` "
+            s += "telling the pupil to play it from Lesson files, using the game's name (its filename without .html) and saying what it practises, "
+            s += "for example “Play Fractions Race in Lesson files to practise adding fractions with different denominators.” "
+            s += "Work out what the game does and practises from its code and the lesson; never describe or quote the code.\n"
+        }
         return s
     }
 

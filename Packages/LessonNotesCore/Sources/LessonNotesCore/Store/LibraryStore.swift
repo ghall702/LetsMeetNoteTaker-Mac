@@ -443,7 +443,7 @@ public final class LibraryStore: @unchecked Sendable {
     }
 
     /// Shared files are limited by the website (5); a few more may be kept for AI context only.
-    public static let maxStoredFiles = 10
+    public static let maxStoredFiles = 15
 
     public func removeAttachment(jobId: UUID, id: UUID) throws {
         guard let job = job(id: jobId), let a = job.attachments?.first(where: { $0.id == id }) else { return }

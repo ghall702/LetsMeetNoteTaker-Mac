@@ -19,7 +19,7 @@ enum AttachmentPicker {
     @MainActor static func choose() -> [URL] {
         let panel = NSOpenPanel()
         panel.title = "Add lesson files"
-        panel.message = "PDF, Word, PowerPoint, Excel, text, CSV or images — up to 5 files, 20 MB each. The pupil can download them once you approve the notes."
+        panel.message = "PDF, Word, PowerPoint, Excel, text, CSV, images or HTML games — up to 10 files, 20 MB each (100 MB in total). The pupil can download or play them once you approve the notes."
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = AttachmentRules.allowedExtensions.compactMap { UTType(filenameExtension: $0) }
@@ -31,6 +31,7 @@ enum AttachmentPicker {
         switch (filename as NSString).pathExtension.lowercased() {
         case "ppt", "pptx", "key": return .slides
         case "jpg", "jpeg", "png", "heic", "gif", "webp": return .studentWork
+        case "html", "htm": return .game
         default: return .other
         }
     }
@@ -85,7 +86,7 @@ struct AttachmentRowView: View {
             Picker("This file is", selection: $role) {
                 ForEach(AttachmentRole.allCases) { Text($0.label).tag($0) }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             .labelsHidden()
             .frame(maxWidth: 480, alignment: .leading)
             .disabled(!includeInContext)

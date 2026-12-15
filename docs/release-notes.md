@@ -9,7 +9,13 @@
 3. First launch only: macOS blocks apps that are not notarised. Open **System Settings → Privacy & Security** and click **Open Anyway**.
 4. If macOS asks whether the app may use its saved keychain items, click **Always Allow**.
 
-### What's in 2.3 — meeting notes, and "what would you like to change?"
+### What's in 2.4 — more files, games, and new file types
+- **Up to ten files per lesson** (20 MB each, 100 MB in total), matching the website's new limit.
+- **HTML educational games:** add a single-file `.html` game and mark it **Game** (HTML files start as Game). Once you approve the notes, pupils see it under Lesson files with a **Play** button. OpenAI reads the game and adds a short, pupil-friendly line to the notes, e.g. "Play Fractions Race in Lesson files to practise adding fractions."
+- **Game check:** the app warns you if a game links to separate files that won't load, uses browser storage that's blocked on LetsMeet, loads from the internet, or uses a fixed size. You can still upload it.
+- **New "What is it?" options:** **Lesson plan** (what you planned — the notes follow what actually happened) and **Joint work** (worked on together in the lesson).
+
+### Also in 2.3 — meeting notes, and "what would you like to change?"
 - **Notes for anything, not just lessons.** On the Confirm screen, open the pupil menu and choose **Other**. Pick what it is — lesson notes, parents' meeting, consultation, professional meeting or other — and the matching prompt fills in. You can edit it and add your own instructions (type or speak them).
 - These recordings are transcribed and written up the same way, but **nothing is uploaded**: the notes and recording stay on this Mac, in the new **Meetings** page.
 - **Files for context:** add an agenda, a report or other papers (on the Confirm screen or later in Meetings). OpenAI reads them to get names and details right; they're never uploaded.
