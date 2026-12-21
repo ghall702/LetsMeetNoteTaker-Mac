@@ -39,6 +39,8 @@ struct LessonNotesApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Import MP4s…") { model.startImport(files: true) }.keyboardShortcut("o", modifiers: [.command])
                 Button("Import Folder…") { model.startImport(files: false) }.keyboardShortcut("o", modifiers: [.command, .shift])
+                Divider()
+                Button("Make Subtitles for a Folder…") { model.showMainWindow(); model.showSubtitles = true }
             }
             CommandMenu("Lessons") {
                 Button("Dashboard") { model.sidebar = .dashboard }.keyboardShortcut("1", modifiers: .command)

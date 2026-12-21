@@ -46,6 +46,9 @@ struct MainWindow: View {
                   primaryButton: .default(Text("Transcribe Again")) { model.confirmRetry(c) },
                   secondaryButton: .cancel())
         }
+        .sheet(isPresented: $model.showSubtitles) {
+            SubtitlesView().environmentObject(model)
+        }
         .sheet(isPresented: $model.showImport) {
             ImportView(roots: model.importRoots)
                 .environmentObject(model)

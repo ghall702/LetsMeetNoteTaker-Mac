@@ -112,6 +112,8 @@ final class AppModel: ObservableObject {
     @Published var selectedLessonId: UUID?
     @Published var reviewRequest: ReviewRequest?
     @Published var showImport = false
+    /// "Make subtitles" window.
+    @Published var showSubtitles = false
     @Published var importRoots: [URL] = []
     @Published var showOnboarding = false
     @Published var banner: String?

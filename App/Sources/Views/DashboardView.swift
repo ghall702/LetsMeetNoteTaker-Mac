@@ -56,6 +56,8 @@ struct DashboardView: View {
             Menu {
                 Button("Import MP4s…") { model.startImport(files: true) }
                 Button("Import Folder…") { model.startImport(files: false) }
+                Divider()
+                Button("Make subtitles for a folder…") { model.showSubtitles = true }
             } label: {
                 Label("Import recordings", systemImage: "plus")
             }

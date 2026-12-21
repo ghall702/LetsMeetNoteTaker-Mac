@@ -49,6 +49,7 @@ struct MenuBarView: View {
             Button("Open Lesson Notes") { open() }.keyboardShortcut("l")
             Button("Import MP4s…") { model.startImport(files: true) }
             Button("Import Folder…") { model.startImport(files: false) }
+            Button("Make Subtitles for a Folder…") { open(); model.showSubtitles = true }
             Button("Check Website Statuses") { Task { await model.syncStatuses(force: true) } }
             Button(model.isPaused ? "Resume Processing" : "Pause Processing") { model.setPaused(!model.isPaused) }
             Button(model.settings.openAIPaused ? "Resume OpenAI Activity" : "Pause OpenAI Activity") { model.setOpenAIPaused(!model.settings.openAIPaused) }
